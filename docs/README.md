@@ -31,6 +31,7 @@ This file is the map. If you are looking for something and it is not listed here
 | `root-cause/` | The `RC-###` root-cause tracker + the pre-production regression checklist. **Read this before editing any area.** See `root-cause/README.md`. |
 | `build-log/` | `part-N.md` — the full detail behind `BUILD-LOG.md`'s Parts table. |
 | `runbooks/` | Owner-only operational runbooks (RazorpayX setup, try-on launch, F-043 launch checklist). |
+| `research/` | R&D wing: topic register (`README.md`) + one `R-0X-*.md` per hot topic. Research → admin lab test → owner sign-off before any mobile change. See `research/README.md`. |
 | `ai-studio/` | AI photo/video generation: bench HTML catalogs, ghost-mannequin research, and the model/product/background image sets (images are **local-only, gitignored**). See `ai-studio/README.md`. |
 | `design-screens/` | UI reference screenshots (referenced from `DESIGN.md`). |
 | `superpowers/` | `plans/` — implementation plans written during agent sessions. |
