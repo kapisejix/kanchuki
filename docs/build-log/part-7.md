@@ -1110,3 +1110,13 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Tests | New `packages/db/src/vault-write.test.ts` (fails on old code). db vitest 21 passed / 2 skipped; db + api `tsc` 0; Biome clean; 5 vault-touching api test files 45 passed. |
 | Not done | Live vault check (vault is separate Railway Postgres; Supabase query does not apply). Admin vault read page needs SELECT, not granted by setup script. |
 
+## 2026-11-29 — RC-210 + RC-211: staff and catalog-delegate sessions end with the shop
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt #12 + #13. Staff of a soft-deleted shop kept API access and token refresh until purge; a catalog-delegate token survived a deactivated agent or a suspended/deleted shop for up to 8 h. |
+| Fix | `plugins/auth.ts`: staff `where` adds `retailer: { deleted_at: null }` (RC-210); catalog ticket query selects `assigned_to.is_active` + `retailer.is_suspended/deleted_at` and `stillLive` requires them (RC-211). `routes/auth.ts` `/auth/refresh`: deleted shop (owner or staff) → signOut + 403 `ACCOUNT_DELETED` (RC-210). Branch `fix/auth-liveness-retailer-state` off main. |
+| Tests | New `plugins/auth-liveness.test.ts` (6, real `authPlugin` + signed tokens) and `routes/auth-refresh.test.ts` (3). 6 cases red on old code. |
+| Migrations | None. |
+| Local runs | API tsc 0; plugins + auth route tests 12 files / 170 passed; full API vitest see PR; Biome clean on touched files. |
+| Not done | Multi-shop staff edge in refresh (see RC-210 limits). |
