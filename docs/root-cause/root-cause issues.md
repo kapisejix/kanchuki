@@ -12,6 +12,14 @@
 
 > **Split 2026-09-26:** this file grew past the 150k-char doc limit. RC-030 and older now live in [`root-cause issues (part 2, RC-030 and older).md`](./root-cause%20issues%20%28part%202%2C%20RC-030%20and%20older%29.md). Same tracker, same rules (see `README.md`) — split only, no content changed or dropped.
 
+## RC-213 — GST reports showed all-time totals for an out-of-range year
+
+- **Component:** `apps/api/src/routes/admin/admin-gst.ts` (summary, monthly, by-retailer, transactions), `apps/api/src/routes/growth/growth-gst.ts` (summary, monthly, transactions), `apps/web/src/app/admin/reports/gst/page.tsx`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#16, #17, #39). Clicking the admin year arrow back to 2019 (or past 2030) showed all-time GST totals labelled with that year; the "Orders" and "Customer" columns were always blank; moving the year while on page 3 of transactions left an empty page and the whole section (with its pager) disappeared.
+- **Root cause:** every GST handler did `safeParse` and then only applied the date filter inside `if (q.success)`, so an invalid query quietly became "no filter". The year schema was `min(2020).max(2030)` and the web arrows had no bounds. The page's types were stale: by-retailer returns `payments`, and transactions carry no customer (buyer is the retailer). The year buttons never reset `page`.
+- **Fix:** `if (!q.success) throw q.error;` right after each `safeParse`; the shared error handler answers 422 `VALIDATION_ERROR`. Year cap raised to 2100 so the current year never fails. Web: year buttons call `setPage(1)`, are disabled below 2020 and above the current year; column reads `payments` (header "Payments"); Customer column and field removed.
+- **Proof:** `addon-gst-reports.test.ts` +8: all 7 endpoints with `year=2019` answer 422 and run no query; `/admin/gst/monthly?year=2031` returns 2031. All 8 red on the old code. Web page has no test (two field renames + button props; tsc checks the types). **Limits:** mobile GST screen year arrows are still unbounded; it now gets an error instead of wrong totals.
+
 ## RC-185 — My Style hid a saved palette whenever the feed failed
 
 - **Component:** `apps/web/src/app/(shopper)/my-style/page.tsx`, `apps/api/src/routes/public/public-my-style.ts`.

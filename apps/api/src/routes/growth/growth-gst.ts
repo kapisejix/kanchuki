@@ -24,9 +24,10 @@ export const growthGstRoutes: FastifyPluginAsync = async (server) => {
     const q = z
       .object({
         month: z.coerce.number().int().min(1).max(12).optional(),
-        year: z.coerce.number().int().min(2020).max(2030).optional(),
+        year: z.coerce.number().int().min(2020).max(2100).optional(),
       })
       .safeParse(request.query);
+    if (!q.success) throw q.error;
 
     const where: Record<string, unknown> = {
       retailer_id: retailerId,
@@ -88,9 +89,10 @@ export const growthGstRoutes: FastifyPluginAsync = async (server) => {
 
     const q = z
       .object({
-        year: z.coerce.number().int().min(2020).max(2030).optional(),
+        year: z.coerce.number().int().min(2020).max(2100).optional(),
       })
       .safeParse(request.query);
+    if (!q.success) throw q.error;
 
     const year = q.success && q.data.year ? q.data.year : new Date().getFullYear();
     const startOfYear = new Date(year, 0, 1);
@@ -173,12 +175,13 @@ export const growthGstRoutes: FastifyPluginAsync = async (server) => {
     const q = z
       .object({
         month: z.coerce.number().int().min(1).max(12).optional(),
-        year: z.coerce.number().int().min(2020).max(2030).optional(),
+        year: z.coerce.number().int().min(2020).max(2100).optional(),
         invoiced: queryBool(),
         page: z.coerce.number().int().min(1).optional(),
         limit: z.coerce.number().int().min(1).max(100).optional(),
       })
       .safeParse(request.query);
+    if (!q.success) throw q.error;
 
     const where: Record<string, unknown> = {
       retailer_id: retailerId,

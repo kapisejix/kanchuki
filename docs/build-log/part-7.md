@@ -1064,3 +1064,14 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Local runs | main `2142d7e9`: typecheck 9/9; mobile 68 files / 735 tests; shared 21 files / 320 tests; Biome 1 error = gitignored `apps/mobile/expo-env.d.ts`. |
 | Not done | 319 older products have no embeddings (no backfill job). Ledger: reconciled same day, see next row. |
 | Ledger | `_prisma_migrations` was missing 67 rows (049-081, 127, 139-172), all applied by hand. Read-only check: every table/column/enum/type live, or dropped on purpose later (festival_backgrounds + IncentiveTriggerType by 082, gmb_configured_at by 146, social_templates by 156). Owner ran `prisma migrate resolve --applied` per name over the session pooler (:5432, `PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK=1` after Supavisor left an orphaned advisory lock 72707369 that needed `pg_terminate_backend`). Result: 178 rows, 173 applied, `migrate status` up to date. Transaction pooler :6543 hangs migrate. |
+
+## 2026-11-29 — RC-213: GST report filters (bug hunt #16, #17, #39)
+
+| Area | Change |
+|---|---|
+| Why | Out-of-range year silently dropped the GST date filter (all-time totals under a wrong year); admin page read `orders`/`customer` that the API never sends; year arrows kept the old page so transactions vanished. |
+| Fix | `admin-gst.ts` (4 handlers) + `growth-gst.ts` (3): `if (!q.success) throw q.error` after `safeParse` -> 422; year max 2030 -> 2100. `admin/reports/gst/page.tsx`: arrows `setPage(1)` + bounded 2020..current year, `payments` column, Customer column removed. Branch `fix/gst-report-filters`. |
+| Tests | `addon-gst-reports.test.ts` +8 (7 endpoints 422 on year 2019, no query; 2031 accepted). Red first (8 failed), then 28/28. |
+| Migrations | None. |
+| Overlap | PR #384 (GST IST) edits the date-range blocks in the same two files; this diff only adds lines after `safeParse` and changes the year cap, checked with a trial merge. |
+| Not done | Mobile GST year arrows unbounded (SDK-58 base). Not device/browser tested. |
