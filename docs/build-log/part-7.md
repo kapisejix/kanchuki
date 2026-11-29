@@ -1064,6 +1064,70 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Local runs | main `2142d7e9`: typecheck 9/9; mobile 68 files / 735 tests; shared 21 files / 320 tests; Biome 1 error = gitignored `apps/mobile/expo-env.d.ts`. |
 | Not done | 319 older products have no embeddings (no backfill job). Ledger: reconciled same day, see next row. |
 | Ledger | `_prisma_migrations` was missing 67 rows (049-081, 127, 139-172), all applied by hand. Read-only check: every table/column/enum/type live, or dropped on purpose later (festival_backgrounds + IncentiveTriggerType by 082, gmb_configured_at by 146, social_templates by 156). Owner ran `prisma migrate resolve --applied` per name over the session pooler (:5432, `PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK=1` after Supavisor left an orphaned advisory lock 72707369 that needed `pg_terminate_backend`). Result: 178 rows, 173 applied, `migrate status` up to date. Transaction pooler :6543 hangs migrate. |
+
+## 2026-11-29 — RC-231: RLS catch-up migration (bug hunt #21)
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt 2026-11-28 #21 (owner approved). 38 tables had RLS on live only; a rebuild from migrations would leave them readable by the anon key (payout bank details, social tokens, staff invites). |
+| Fix | New migration `173_rls_migrations_catchup`: idempotent DO loop, `ALTER TABLE %I ENABLE ROW LEVEL SECURITY` on the 38 (37 never enabled + `try_on_jobs`, dropped 082 / recreated 119). No policies (136), no FORCE. Branch `fix/rls-migrations-catchup`. |
+| Tests | New `apps/api/src/lib/rls-migrations.test.ts` (every table: last ENABLE ≥ last CREATE TABLE; reads loop form; red with the 38 before 173). `jobs/purge-rls-policy.test.ts`: reads loop-form enables, counts later `backend_roles_full_access` policies, + pin that fails without 173. |
+| Migrations | 173, **draft — not run anywhere.** Owner applies; prod already live → `prisma migrate resolve --applied 173_rls_migrations_catchup`. |
+| Local runs | api tsc clean; Biome 2 files clean; API full suite 264 files passed / 3 skipped, 3635 tests passed / 12 skipped. |
+| Not done | Live state not re-checked (Supabase MCP unreachable this session). |
+
+## 2026-11-29 — CI main red: web lint + migration-replay `extensions` schema
+
+| Area | Change |
+|---|---|
+| Why | main CI red on two jobs. Web eslint: 1 error `react/no-unescaped-entities` at `MeasurementsCard.tsx:303`. Migration replay: CI log shows 000-171 replayed (073 applied fine); `172_app_role_extensions_search_path` failed `schema "extensions" does not exist` (3F000), so 173 never replayed. Same cause as the old 015 pin: the CI Postgres has no Supabase `extensions` schema. Not a migration bug, no RC. |
+| Fix | `MeasurementsCard.tsx`: `'` → `&apos;`. First CI run on the PR showed mobile lint also red on main (same rule, `SizeChartEditor.tsx:93`, 2 errors) → same `&apos;` fix. `scripts/check-migration-replay.sh` stub: `CREATE SCHEMA IF NOT EXISTS extensions` + Supabase default `search_path = "$user", public, extensions` for the CI role. 015 now replays for real (moves vector to `extensions`, like prod), so its KNOWN pin is removed; 009 pin stays. `ci.yml` migration-replay comment updated (only 009 pinned). Service image already `pgvector/pgvector:pg16`, unchanged. Branch `fix/ci-main-red`. |
+| Migrations | None edited, none run on any real DB. |
+| Local runs | `eslint apps/web/src`: 0 errors / 3 warnings. `eslint apps/mobile/src`: 0 errors. Replay on throwaway local `pgvector/pgvector:pg16` container: `replay OK`, 174 rows up to `173_rls_migrations_catchup`, vector in schema `extensions`, drift 83 lines (info). Container removed. |
+
+## 2026-11-29 — e2e-web: 17 stale customer specs (no RC)
+
+| Area | Change |
+|---|---|
+| Why | With lint + replay green (#411), e2e-web showed 17 red (run 46254207375), red since #359 while hidden behind the failing quality job. Traced: all stale specs, app correct, no RC. |
+| Fix | Spec files only. A: `customer-my-stores` + `customer-stores-directory` stub `GET /v1/auth/otp/widget-config` (all-null = unset, as `auth.ts`). B: `customer-my-stores` stubs `GET /v1/public/my-style/profile` (StylePassport, #368). C: `customer-my-style-analyze`: hub button "My colours" (#365); `/profile` stub from state (palette now read there); `passport/wishlist` stub (shortlist); ready poll carries `confidence: 'high'` (missing = low = drape test); result screen copy "Your colours are ready" + in-sheet "Shop my colours" (#366, was "Your palette is ready" / "See my picks"); 1x1 PNG → in-spec 256 px grey checkerboard PNG (zlib + crc32) that passes the #366 quality gate; uploads via the gallery input because Chrome has a live camera (`hasLiveCamera`), consent test drops `navigator.mediaDevices` to keep the `capture="user"` fallback check. D: `customer-my-style-measurements` rewritten to the "Your size" card (#369/#372): usual-size picker, inches, "Add my size", `/profile` source, + usual-size save test. Same intents: consent before form, validation blocks the API call, save carries `consent_version`, remove clears, failed save = plain copy. |
+| Open (owner) | The blur check also blocks garment photos in Find similar (`analyze.ts` pixelProblems runs for both modes). Assumed intended, unchanged. |
+## 2026-11-28 — RC-194/RC-195: admin auth P0s from bug hunt (#1, #2)
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt 2026-11-28 P0 #1: `trustProxy: true` let a client-sent `X-Forwarded-For` set `request.ip` (admin IP allowlist bypass, per-IP rate limits dodged). P0 #2: `verifyAdminSession` trusted the team JWT role claim, so a deactivated/demoted SUPER_ADMIN kept unscoped /v1/team Super Admin via `x-admin-key` for up to 12 h. |
+| Fix | `apps/api/src/index.ts`: prod `trustProxy: 1` (Railway edge only). `admin-auth.ts`: `verifyAdminSession` delegates to `adminSessionInfo` (DB re-read of role + `is_active`). `team-session.ts`: comment only. |
+| Tests | `admin-role-escalation.test.ts`: DB-role-not-claim, deactivated/deleted refused, Fastify `trustProxy: 1` ignores spoofed leftmost XFF. |
+| Local runs | worktree `E:/Kanchuki-bughunt` on main `51032fc4`: api vitest 263 files / 3632 passed (12 skipped); `tsc --noEmit` 0; `biome check src/` clean (589 files). Actions blocked by billing. |
+| Not done | Merge + deploy; post-deploy check that admin allowlist still admits the office IP (if it fails, Railway adds >1 hop: raise the count). |
+## 2026-11-28 — RC-196: Deletion Vault writes (bug hunt #3, #4)
+
+| Area | Change |
+|---|---|
+| Why | Vault snapshots never landed: Prisma `create` = INSERT … RETURNING needs SELECT the INSERT-only role lacks; plus concurrent cold-init callers got `null` and skipped. Errors only logged. |
+| Fix | `packages/db/src/vault.ts`: `createMany` instead of `create`; cached init promise replaces `_initAttempted` flag. |
+| Tests | New `packages/db/src/vault-write.test.ts` (fails on old code). db vitest 21 passed / 2 skipped; db + api `tsc` 0; Biome clean; 5 vault-touching api test files 45 passed. |
+| Not done | Live vault check (vault is separate Railway Postgres; Supabase query does not apply). Admin vault read page needs SELECT, not granted by setup script. |
+
+## 2026-11-29 — RC-210 + RC-211: staff and catalog-delegate sessions end with the shop
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt #12 + #13. Staff of a soft-deleted shop kept API access and token refresh until purge; a catalog-delegate token survived a deactivated agent or a suspended/deleted shop for up to 8 h. |
+| Fix | `plugins/auth.ts`: staff `where` adds `retailer: { deleted_at: null }` (RC-210); catalog ticket query selects `assigned_to.is_active` + `retailer.is_suspended/deleted_at` and `stillLive` requires them (RC-211). `routes/auth.ts` `/auth/refresh`: deleted shop (owner or staff) → signOut + 403 `ACCOUNT_DELETED` (RC-210). Branch `fix/auth-liveness-retailer-state` off main. |
+| Tests | New `plugins/auth-liveness.test.ts` (6, real `authPlugin` + signed tokens) and `routes/auth-refresh.test.ts` (3). 6 cases red on old code. |
+| Migrations | None. |
+| Local runs | API tsc 0; plugins + auth route tests 12 files / 170 passed; full API vitest see PR; Biome clean on touched files. |
+| Not done | Multi-shop staff edge in refresh (see RC-210 limits). |
+### 2026-11-29 — Auth login race + staff relink (bug hunt #37/#38, RC-225/226)
+
+| Item | Detail |
+|---|---|
+| Branch / PR | `fix/auth-login-races` → main, PR pending, not merged, not deployed. |
+| Change | `withPhoneSessionLock` serializes the Supabase session mint per phone (fails open); staff login relinks a stale `auth_user_id`, prefers the already-linked row, frees the unique id from other rows. |
+| Tests | API lib +3, auth route +3 (red first); `staff.updateMany` added to 4 auth test mocks. |
+| Follow-up | Invite join path 1b multi-shop P2002 edge. |
 ## 2026-11-29 — RC-209: dev seed refuses non-local databases
 
 | Area | Change |
