@@ -4,8 +4,10 @@ import { expect, test } from '@playwright/test';
 import { API_STUB_ORIGIN, closeStub, createStubServer, json, listenStub } from './support/api-stub';
 import { watchClientErrors } from './support/responsive';
 
-// F-045 spec steps 2-4 - /my-style measurements card + suggested size, in real Chrome through the
-// REAL web proxy. Stubbed (RC-048): only the API on :3001.
+// F-045 spec steps 2-4 + B2 - the /my-style "Your size" card (usual size first, then custom
+// measurements in inches) and the suggested size it drives, in real Chrome through the REAL web
+// proxy. Stubbed (RC-048): only the API on :3001. The card is seeded from GET /profile
+// (#369/#372), not from the feed.
 
 type Body = Record<string, unknown>;
 type Measurements = {
@@ -13,7 +15,8 @@ type Measurements = {
   bust_cm: number | null;
   waist_cm: number | null;
   hip_cm: number | null;
-  saved_at: string;
+  usual_size: string | null;
+  saved_at: string | null;
 };
 
 const state: {
@@ -42,10 +45,23 @@ test.beforeAll(async () => {
         account: {
           id: 'customer-1',
           name: 'Ananya',
-          phone_masked: 'â€¢â€¢â€¢â€¢â€¢â€¢9999',
-          usual_size: 'M',
+          phone_masked: '••••••9999',
+          usual_size: null,
           city: 'Jaipur',
         },
+      });
+      return;
+    }
+    // The shortlist bar reads the account wishlist (Phase 3, shortlist.ts). Empty = nothing saved.
+    if (req.method === 'GET' && path === '/v1/public/passport/wishlist') {
+      json(res, 200, { items: [] });
+      return;
+    }
+
+    // What the card is seeded from (savedProfile() in public-my-style.ts).
+    if (req.method === 'GET' && path === '/v1/public/my-style/profile') {
+      json(res, 200, {
+        data: { style_profile: null, measurements: state.measurements, taste: null },
       });
       return;
     }
@@ -62,7 +78,8 @@ test.beforeAll(async () => {
               primary_photo_url: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=',
               distance_km: null,
               retailer: { shop_name: 'Test Store', slug: 'test-store', city: 'Jaipur' },
-              suggested_size: bust === 87 ? { size: 'M' } : null,
+              // 34 in = 86 cm: the size this product's chart gives for that bust.
+              suggested_size: bust === 86 ? { size: 'M' } : null,
             },
           ],
           meta: {
@@ -73,8 +90,10 @@ test.beforeAll(async () => {
             location_scope: 'city',
             rationale_source: 'none',
             truncated: false,
+            size_matches: bust === 86 ? 1 : null,
             style_profile: null,
             measurements: state.measurements,
+            taste: null,
           },
         });
       });
@@ -87,11 +106,19 @@ test.beforeAll(async () => {
           json(res, state.saveStatus, { error: { code: 'X', message: 'RAW API SENTENCE' } });
           return;
         }
+        // A save only touches the fields it sends (a usual-size save keeps the numbers).
+        const prev = state.measurements;
+        const num = (k: 'height_cm' | 'bust_cm' | 'waist_cm' | 'hip_cm') =>
+          k in body ? ((body[k] as number | null) ?? null) : (prev?.[k] ?? null);
         state.measurements = {
-          height_cm: (body.height_cm as number) ?? null,
-          bust_cm: (body.bust_cm as number) ?? null,
-          waist_cm: (body.waist_cm as number) ?? null,
-          hip_cm: (body.hip_cm as number) ?? null,
+          height_cm: num('height_cm'),
+          bust_cm: num('bust_cm'),
+          waist_cm: num('waist_cm'),
+          hip_cm: num('hip_cm'),
+          usual_size:
+            'usual_size' in body
+              ? ((body.usual_size as string | null) ?? null)
+              : (prev?.usual_size ?? null),
           saved_at: new Date().toISOString(),
         };
         json(res, 200, { data: { measurements: state.measurements } });
@@ -120,56 +147,80 @@ test.beforeEach(async ({ context }) => {
   await context.clearCookies();
 });
 
-test('consent comes first, declining shows no form, accepting shows the fields and no weight', async ({
+const BUST = 'Bust / chest (inches)';
+
+test('consent comes first, declining shows no form, accepting shows the size picker and fields and no weight', async ({
   page,
 }) => {
   await page.goto('/my-style');
   await expect(page.getByText(MY_STYLE_BODY_CONSENT.title)).toBeVisible();
-  expect(await page.getByLabel('Waist (cm)').count()).toBe(0);
+  await expect(page.getByLabel('Waist (inches)')).toHaveCount(0);
+  await expect(page.getByRole('radio')).toHaveCount(0);
 
   await page.getByRole('button', { name: MY_STYLE_BODY_CONSENT.declineLabel }).click();
-  await expect(page.getByRole('button', { name: 'Add my measurements' })).toBeVisible();
-  expect(await page.getByLabel('Waist (cm)').count()).toBe(0);
+  await expect(page.getByRole('heading', { name: 'Your size' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add my size' })).toBeVisible();
+  await expect(page.getByLabel('Waist (inches)')).toHaveCount(0);
   expect(state.saves).toHaveLength(0);
 
-  await page.getByRole('button', { name: 'Add my measurements' }).click();
+  await page.getByRole('button', { name: 'Add my size' }).click();
   await page.getByRole('button', { name: MY_STYLE_BODY_CONSENT.acceptLabel }).click();
-  for (const l of ['Bust / chest (cm)', 'Waist (cm)', 'Hip (cm)']) {
+  await expect(page.getByRole('radio', { name: 'M', exact: true })).toHaveCount(1);
+  for (const l of [BUST, 'Waist (inches)', 'Hip (inches)', 'Height feet', 'Height inches']) {
     await expect(page.getByLabel(l)).toBeVisible();
   }
   await expect(page.getByLabel(/weight/i)).toHaveCount(0);
+  expect(state.saves).toHaveLength(0);
 });
 
 test('validation blocks an out-of-range number and nothing reaches the API', async ({ page }) => {
   await page.goto('/my-style');
   await page.getByRole('button', { name: MY_STYLE_BODY_CONSENT.acceptLabel }).click();
-  await page.getByLabel('Bust / chest (cm)').fill('999');
+  await page.getByLabel(BUST).fill('99');
   await page.getByRole('button', { name: 'Save measurements' }).click();
-  await expect(page.locator('p[role="alert"]')).toContainText(/between 50 and 160/);
+  await expect(page.locator('p[role="alert"]')).toContainText(/Bust \/ chest should be between/);
   expect(state.saves).toHaveLength(0);
 
-  await page.getByLabel('Bust / chest (cm)').fill('');
+  await page.getByLabel(BUST).fill('');
   await page.getByRole('button', { name: 'Save measurements' }).click();
   await expect(page.locator('p[role="alert"]')).toContainText('Enter at least one measurement');
+  expect(state.saves).toHaveLength(0);
 });
 
-test('save sends the consent version, the card shows "Your size: M", remove clears it', async ({
+test('the usual size saves with the consent version and reads back picked', async ({ page }) => {
+  await page.goto('/my-style');
+  await page.getByRole('button', { name: MY_STYLE_BODY_CONSENT.acceptLabel }).click();
+  // The radios are visually hidden (sr-only); the shopper taps the label.
+  await page.locator('label', { hasText: /^L$/ }).click();
+  await page.getByRole('button', { name: 'Save my size' }).click();
+
+  await expect.poll(() => state.saves.length).toBe(1);
+  expect(state.saves[0]).toEqual({
+    usual_size: 'L',
+    consent_version: MY_STYLE_BODY_CONSENT.version,
+  });
+  // Re-seeded from GET /profile: picked, and the consent step is not shown again.
+  await expect(page.getByRole('radio', { name: 'L', exact: true })).toBeChecked();
+  await expect(page.getByText(MY_STYLE_BODY_CONSENT.title)).toHaveCount(0);
+});
+
+test('save sends the consent version, the product shows "Your size: M", remove clears it', async ({
   page,
 }) => {
   const client = watchClientErrors(page);
   await page.goto('/my-style');
+  await expect(page.getByText('Test Kurti')).toBeVisible();
   await expect(page.getByText(/Your size:/)).toHaveCount(0);
 
   await page.getByRole('button', { name: MY_STYLE_BODY_CONSENT.acceptLabel }).click();
-  await page.getByLabel('Bust / chest (cm)').fill('87');
+  await page.getByLabel(BUST).fill('34');
   await page.getByRole('button', { name: 'Save measurements' }).click();
 
   await expect(page.getByText('Your size: M')).toBeVisible();
   expect(state.saves).toHaveLength(1);
-  expect(state.saves[0]).toMatchObject({
-    bust_cm: 87,
-    consent_version: MY_STYLE_BODY_CONSENT.version,
-  });
+  expect(state.saves[0]).toEqual({ bust_cm: 86, consent_version: MY_STYLE_BODY_CONSENT.version });
+  // Read back from the saved profile, in inches.
+  await expect(page.getByLabel(BUST)).toHaveValue('34');
 
   await page.getByRole('button', { name: 'Remove my measurements' }).click();
   await expect(page.getByText(/Your size:/)).toHaveCount(0);
@@ -181,7 +232,7 @@ test('a failed save says so plainly and never shows the API sentence', async ({ 
   state.saveStatus = 500;
   await page.goto('/my-style');
   await page.getByRole('button', { name: MY_STYLE_BODY_CONSENT.acceptLabel }).click();
-  await page.getByLabel('Bust / chest (cm)').fill('87');
+  await page.getByLabel(BUST).fill('34');
   await page.getByRole('button', { name: 'Save measurements' }).click();
   await expect(page.locator('p[role="alert"]')).toContainText(
     'We could not save your measurements',
