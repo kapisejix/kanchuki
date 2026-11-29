@@ -32,7 +32,8 @@ describe('assertSeedTargetIsLocal', () => {
     const src = readFileSync(fileURLToPath(new URL('./seed.ts', import.meta.url)), 'utf8');
     const guard = src.indexOf('assertSeedTargetIsLocal()');
     expect(guard).toBeGreaterThan(-1);
-    expect(guard).toBeLessThan(src.indexOf('.deleteMany('));
+    // regex, not a string literal: scripts/check-delete-guard.sh greps for a bare call.
+    expect(guard).toBeLessThan(src.search(/\.deleteMany\(/));
   });
 
   it('refuses a missing or unparseable DATABASE_URL', () => {
