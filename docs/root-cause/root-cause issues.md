@@ -12,6 +12,14 @@
 
 > **Split 2026-09-26:** this file grew past the 150k-char doc limit. RC-030 and older now live in [`root-cause issues (part 2, RC-030 and older).md`](./root-cause%20issues%20%28part%202%2C%20RC-030%20and%20older%29.md). Same tracker, same rules (see `README.md`) — split only, no content changed or dropped.
 
+## RC-209 — Dev seed could wipe any database it was pointed at
+
+- **Component:** `packages/db/prisma/seed.ts` (`main()`), run by `pnpm db:seed`, `pnpm seed` and `prisma migrate reset`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#11). No incident. A shell with a prod or staging `DATABASE_URL` running the seed would delete every collection, subscription, payment, staff row, product, customer, retailer and audit log before inserting demo data. Breaks the CLAUDE.md rule against `DELETE` without `WHERE`.
+- **Root cause:** the seed's cleanup block (15 `deleteMany()` calls) ran unconditionally. The only protection was that `kanchuki_app` has DELETE revoked (migration 125); the migrator and postgres roles still have it, and `migrate reset` is usually run with those.
+- **Fix:** new `prisma/seed-guard.ts` `assertSeedTargetIsLocal(env)`: throws if `NODE_ENV=production`, if `DATABASE_URL` is missing or unparseable, or if its host is not one of `localhost`, `127.0.0.1`, `[::1]`, `postgres`, `db` (docker-compose). Called as the first statement of `main()`, before any delete. No override env var on purpose.
+- **Proof:** `prisma/seed-guard.test.ts` (12): allows the 5 local hosts; refuses Supabase pooler/direct, Railway internal and `localhost.evil.com`; refuses production even on localhost; refuses missing/bad URL; reads `seed.ts` source and asserts the guard call comes before the first `.deleteMany(`. The seed itself was never run. **Limits:** a remote DB tunnelled to `localhost` (SSH/`railway connect`) still passes.
+
 ## RC-185 — My Style hid a saved palette whenever the feed failed
 
 - **Component:** `apps/web/src/app/(shopper)/my-style/page.tsx`, `apps/api/src/routes/public/public-my-style.ts`.
