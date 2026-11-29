@@ -1197,3 +1197,13 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Tests | New `addon-success/__tests__/page.test.tsx` (3). |
 | Migrations | None. |
 | Local runs | web tsc clean, eslint clean on the page, Biome clean; web full suite 94 files / 912 tests. |
+## 2026-11-29 — RC-217/218: job ownership + tag metadata (bug hunt #28, #30)
+
+| Area | Change |
+|---|---|
+| Why | #28 Studio Shoot / Ken Burns re-checks ignored the product's `deleted_at`, so trashed products still got paid AI runs; Ken Burns also skipped `retailer_id`. #30 tag job replaced `Product.metadata` wholesale and lost keys like `dummy`. |
+| Fix | `studio-shoot.ts`: `product: { deleted_at: null }` on photo lookup, `deleted_at: null` on product lookup. `generate-ken-burns-video.ts`: `retailer_id` + `product: { deleted_at: null }`. `tag-product.ts`: select `metadata`, spread it under the AI keys. Branch `fix/job-ownership-metadata`. |
+| Tests | +3, all red first: `studio-shoot-quota.test.ts` (where clauses), `generate-ken-burns-video.test.ts` (source pin), `tag-product.test.ts` (keeps `dummy`). |
+| Migrations | None. |
+| Not done | Products PATCH metadata replace (deferred by owner); `tag-product` trashed-product check. |
+
