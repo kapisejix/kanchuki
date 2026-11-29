@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { addGenerateGstInvoiceJob } from '../../jobs/generate-gst-invoice.js';
 import { hasFeatureForPlan } from '../../lib/features.js';
 import { allocateInvoiceNumber } from '../../lib/gst-invoice-number.js';
-import { computeInclusiveGst } from '../../lib/gst.js';
+import { computeInclusiveGst, computeSubscriptionGst } from '../../lib/gst.js';
 import { notFound, validationError } from '../../plugins/error-handler.js';
 import {
   getEffectiveLimit,
@@ -124,6 +124,8 @@ export const billingAddonRoutes: FastifyPluginAsync = async (server) => {
       pack = row;
     }
     if (!pack) throw notFound('Product'); // unreachable; narrows the type
+    // Pack prices are ex-GST (billing page says "18% GST added at checkout"): charge base + GST.
+    const grossPaise = computeSubscriptionGst({ basePaise: pack.price_paise }).gross;
 
     // Create a Razorpay Payment Link — generates a hosted checkout URL
     // that the retailer opens in their browser on any device.
@@ -139,7 +141,7 @@ export const billingAddonRoutes: FastifyPluginAsync = async (server) => {
     }>('/payment_links', {
       method: 'POST',
       body: JSON.stringify({
-        amount: pack.price_paise,
+        amount: grossPaise,
         currency: 'INR',
         accept_partial: false,
         description: pack.label,
@@ -165,7 +167,7 @@ export const billingAddonRoutes: FastifyPluginAsync = async (server) => {
         retailer_id: request.retailerId,
         resource_type: body.resource_type as QuotaResourceType,
         quantity: pack.pack_size,
-        amount_inr: pack.price_paise,
+        amount_inr: grossPaise,
         status: 'PENDING',
         razorpay_order_id: paymentLink.id,
       },
@@ -193,7 +195,7 @@ export const billingAddonRoutes: FastifyPluginAsync = async (server) => {
         resource_type: body.resource_type,
         quantity: pack.pack_size,
         label: pack.label,
-        amount_paise: pack.price_paise,
+        amount_paise: grossPaise,
       },
     };
   });

@@ -176,7 +176,7 @@ describe('POST /v1/billing/addon-checkout', () => {
 
     // Mock global fetch for Razorpay Payment Link API
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn().mockResolvedValue({
+    const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: () =>
         Promise.resolve({
@@ -185,6 +185,7 @@ describe('POST /v1/billing/addon-checkout', () => {
           status: 'created',
         }),
     });
+    globalThis.fetch = fetchMock;
 
     const res = await app.inject({
       method: 'POST',
@@ -200,7 +201,9 @@ describe('POST /v1/billing/addon-checkout', () => {
     expect(body.resource_type).toBe('AI_TAGGING_CALL');
     expect(body.quantity).toBe(100);
     expect(body.label).toBe('Extra 100 AI tags');
-    expect(body.amount_paise).toBe(14900);
+    // RC-214: pack price is ex-GST; Razorpay charges base + 18% (14900 + 2682).
+    expect(body.amount_paise).toBe(17582);
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body).amount).toBe(17582);
 
     expect(mockRetailerFindUnique).toHaveBeenCalledWith({
       where: { id: RETAILER_ID },
@@ -212,7 +215,7 @@ describe('POST /v1/billing/addon-checkout', () => {
           retailer_id: RETAILER_ID,
           resource_type: 'AI_TAGGING_CALL',
           quantity: 100,
-          amount_inr: 14900,
+          amount_inr: 17582,
           status: 'PENDING',
         }),
       }),
@@ -250,7 +253,7 @@ describe('POST /v1/billing/addon-checkout', () => {
     expect(res.statusCode).toBe(200);
     const checkoutBody = res.json() as { data: { quantity: number; amount_paise: number } };
     expect(checkoutBody.data.quantity).toBe(500);
-    expect(checkoutBody.data.amount_paise).toBe(59900);
+    expect(checkoutBody.data.amount_paise).toBe(70682); // 59900 + 18% GST;
     await app.close();
   });
 
@@ -364,7 +367,7 @@ describe('POST /v1/billing/addon-checkout', () => {
 
     // Check Razorpay API was called with correct body
     const callArg = JSON.parse((mockFetch.mock.calls[0]?.[1] as { body: string }).body);
-    expect(callArg.amount).toBe(9900);
+    expect(callArg.amount).toBe(11682); // 9900 + 18% GST;
     expect(callArg.currency).toBe('INR');
     expect(callArg.description).toBe('Extra 100 bg removals');
     expect(callArg.customer.name).toBe('Test Shop');
@@ -1068,6 +1071,25 @@ describe('POST /v1/billing/subscription - Razorpay plan amount must equal plan_p
     expect(res.statusCode).toBeLessThan(300);
     expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/subscriptions'))).toBe(true);
     expect(mockSubscriptionCreate).toHaveBeenCalledTimes(1);
+    await app.close();
+  });
+
+  // RC-215: a PAST_DUE subscription is still live at Razorpay (charge retries), so a
+  // second subscribe must be refused like TRIAL/ACTIVE.
+  it('treats PAST_DUE as a live subscription when checking for one in progress', async () => {
+    const originalFetch = globalThis.fetch;
+    primeSubscribe(117882);
+    const app = await buildApp();
+    await app.inject({
+      method: 'POST',
+      url: '/v1/billing/subscription',
+      payload: { plan: 'STARTER' },
+    });
+    globalThis.fetch = originalFetch;
+
+    expect(mockSubscriptionFindFirst.mock.calls[0]?.[0]?.where.status.in).toEqual(
+      expect.arrayContaining(['TRIAL', 'ACTIVE', 'PAST_DUE']),
+    );
     await app.close();
   });
 });

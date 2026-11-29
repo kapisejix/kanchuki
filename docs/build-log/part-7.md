@@ -1064,3 +1064,14 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Local runs | main `2142d7e9`: typecheck 9/9; mobile 68 files / 735 tests; shared 21 files / 320 tests; Biome 1 error = gitignored `apps/mobile/expo-env.d.ts`. |
 | Not done | 319 older products have no embeddings (no backfill job). Ledger: reconciled same day, see next row. |
 | Ledger | `_prisma_migrations` was missing 67 rows (049-081, 127, 139-172), all applied by hand. Read-only check: every table/column/enum/type live, or dropped on purpose later (festival_backgrounds + IncentiveTriggerType by 082, gmb_configured_at by 146, social_templates by 156). Owner ran `prisma migrate resolve --applied` per name over the session pooler (:5432, `PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK=1` after Supavisor left an orphaned advisory lock 72707369 that needed `pg_terminate_backend`). Result: 178 rows, 173 applied, `migrate status` up to date. Transaction pooler :6543 hangs migrate. |
+
+## 2026-11-29 — RC-214/215/216: billing page batch (bug hunt #18, #19, #20)
+
+| Area | Change |
+|---|---|
+| Why | #19 add-on packs charged the ex-GST price as GST-inclusive while the page says 18% is added; #18 trial retailer with a picked plan had no Cancel button but the API demanded a cancel, and PAST_DUE was not blocked (second live subscription); #20 invoice PDF `window.open` after `await` popup-blocked on iOS, error swallowed. |
+| Fix | `billing-addons.ts`: charge/store `computeSubscriptionGst({ basePaise: pack.price_paise }).gross` (owner option B). `billing-subscription.ts`: block list + PAST_DUE. Web `billing/lib.ts` `hasLiveSubscription`; `billing/page.tsx` Cancel button / plan cards / hint use it; invoice PDF same-tab + inline error. Branch `fix/billing-web`. |
+| Tests | `billing.test.ts`: valid-pack test pins gross 17582 (red first), +1 PAST_DUE block test (red first), 2 old ex-GST pins updated; 40/40. `billing-addons.test.ts` try-on pack pin 23600 → 27848. Web `billing/__tests__/lib.test.ts` +1 (red first), 5/5; `web-xss-sinks.test.ts` `_blank` floor 6 → 5 (the invoice-PDF call is gone). |
+| Migrations | None. |
+| Overlap | PR #382 rewrites `billing-addons.ts`; trial merge clean, and its callback/webhook compare against stored `amount_inr`, so the gross charge stays consistent. |
+| Not done | Not browser/device tested. Add-ons now cost 18% more for retailers (owner decision). |

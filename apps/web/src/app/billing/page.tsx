@@ -29,6 +29,7 @@ import {
   type BillingPeriod,
   type PlanKey,
   formatDate,
+  hasLiveSubscription,
   planLabel,
   planPriceLabel,
   planStatusLabel,
@@ -99,6 +100,7 @@ interface SubscriptionInfo {
   trial_ends_at: string | null;
   plan_expires_at: string | null;
   subscription: {
+    status?: string;
     amount_inr?: number | null;
     current_period_end?: string | null;
   } | null;
@@ -507,6 +509,7 @@ interface Invoice {
 function InvoiceList({ token }: { token: string }) {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
+  const [pdfError, setPdfError] = useState<string | null>(null);
 
   useEffect(() => {
     void apiCall<Invoice[]>('/retailers/me/invoices', token)
@@ -516,12 +519,14 @@ function InvoiceList({ token }: { token: string }) {
   }, [token]);
 
   // Invoice PDFs are private — fetch a fresh short-lived signed URL per click.
+  // Same-tab like openCheckout: window.open after an await is popup-blocked (iOS Safari).
   const openInvoicePdf = async (id: string) => {
+    setPdfError(null);
     try {
       const { url } = await apiCall<{ url: string }>(`/retailers/me/invoices/${id}/pdf`, token);
-      window.open(url, '_blank', 'noopener,noreferrer');
+      window.location.assign(url);
     } catch {
-      /* not ready yet — button only shows once invoice_generated_at is set */
+      setPdfError('Could not open this invoice. Please try again in a minute.');
     }
   };
 
@@ -533,6 +538,11 @@ function InvoiceList({ token }: { token: string }) {
       <p className="mt-0.5 text-xs text-ink-500">
         Download GST-compliant invoices for your subscription payments.
       </p>
+      {pdfError && (
+        <p role="alert" className="mt-2 text-xs text-red-600">
+          {pdfError}
+        </p>
+      )}
 
       <div className="mt-4 rounded-2xl border border-sand-200 bg-white overflow-hidden">
         <div className="overflow-x-auto">
@@ -702,6 +712,7 @@ function Dashboard({
 
   const status = subscription?.plan_status ?? 'TRIAL';
   const statusActive = status === 'ACTIVE';
+  const liveSub = hasLiveSubscription(subscription?.subscription?.status);
   if (loading && !subscription) {
     return (
       <div className="flex flex-col items-center gap-3 py-24 text-sand-400">
@@ -788,7 +799,7 @@ function Dashboard({
               </p>
             </div>
           </div>
-          {statusActive && (
+          {liveSub && (
             <button
               type="button"
               onClick={() => void cancelSubscription()}
@@ -807,7 +818,7 @@ function Dashboard({
           <div>
             <h2 className="font-display text-xl font-semibold text-ink-900">Choose your plan</h2>
             <p className="mt-0.5 text-xs text-ink-500">
-              {statusActive
+              {liveSub
                 ? 'Cancel your current subscription first to switch plans.'
                 : 'The first charge lands when your free trial ends.'}
             </p>
@@ -820,8 +831,8 @@ function Dashboard({
               key={plan.plan}
               plan={plan.plan}
               pricing={plan.pricing}
-              current={subscription?.plan === plan.plan && statusActive}
-              active={!statusActive}
+              current={subscription?.plan === plan.plan && liveSub}
+              active={!liveSub}
               busy={choosingPlan === plan.plan}
               onChoose={() => void choosePlan(plan.plan as PlanKey)}
             />
