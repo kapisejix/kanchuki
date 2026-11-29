@@ -395,6 +395,7 @@ export async function startWorkers(): Promise<void> {
     pushWorker,
     catalogSyncWorker,
     maintenanceWorker,
+    maintenanceHeavyWorker,
   );
 
   // Every cron below goes through addCron so the prune at the end of this function can tell a
