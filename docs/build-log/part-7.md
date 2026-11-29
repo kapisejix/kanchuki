@@ -1128,3 +1128,13 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Change | `withPhoneSessionLock` serializes the Supabase session mint per phone (fails open); staff login relinks a stale `auth_user_id`, prefers the already-linked row, frees the unique id from other rows. |
 | Tests | API lib +3, auth route +3 (red first); `staff.updateMany` added to 4 auth test mocks. |
 | Follow-up | Invite join path 1b multi-shop P2002 edge. |
+## 2026-11-29 — RC-209: dev seed refuses non-local databases
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt #11. `prisma/seed.ts` wiped 15 core tables with no check of the target DB; seed or `migrate reset` with a prod/staging URL = full wipe. |
+| Fix | New `packages/db/prisma/seed-guard.ts` (`assertSeedTargetIsLocal`), first line of `main()`. Allows only localhost/127.0.0.1/[::1]/postgres/db hosts and non-production `NODE_ENV`; no override. Branch `fix/seed-prod-guard` off main. |
+| Tests | New `prisma/seed-guard.test.ts` (12) incl. a source check that the guard precedes the first `deleteMany`. Red before the guard existed. Seed not run. |
+| Migrations | None. |
+| Local runs | db vitest 3 files passed / 1 skipped (32 tests); db tsc 0; guard file strict tsc 0; Biome clean on new files (12 pre-existing `console.log` warnings in seed.ts). |
+| Not done | Remote DB tunnelled to localhost still passes the host check. |

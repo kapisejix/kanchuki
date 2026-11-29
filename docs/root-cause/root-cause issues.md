@@ -51,6 +51,14 @@
 - **Fix:** preHandler staff `where` adds `retailer: { deleted_at: null }`, so staff of a deleted shop fall to the existing 403 `RETAILER_NOT_FOUND`. Refresh selects `deleted_at` for the owner's shop and the staff member's shop; if either is deleted it signs the Supabase session out and returns 403 `ACCOUNT_DELETED`. 403, not login's 409, because the mobile client treats a refresh 403 as "session gone" and logs out (RC-202).
 - **Proof:** `plugins/auth-liveness.test.ts` (real plugin, signed HS256 Supabase JWT, where-honouring staff mock): deleted shop → 403, live shop → 200. `routes/auth-refresh.test.ts`: deleted owner → 403 + signOut, deleted shop staff → 403 + signOut, live owner/staff → 200. The deleted cases fail on the old code. **Limits:** if one auth user is active staff at two shops and one is deleted, refresh may pick the deleted row and refuse (no multi-shop staff today).
 
+## RC-209 — Dev seed could wipe any database it was pointed at
+
+- **Component:** `packages/db/prisma/seed.ts` (`main()`), run by `pnpm db:seed`, `pnpm seed` and `prisma migrate reset`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#11). No incident. A shell with a prod or staging `DATABASE_URL` running the seed would delete every collection, subscription, payment, staff row, product, customer, retailer and audit log before inserting demo data. Breaks the CLAUDE.md rule against `DELETE` without `WHERE`.
+- **Root cause:** the seed's cleanup block (15 `deleteMany()` calls) ran unconditionally. The only protection was that `kanchuki_app` has DELETE revoked (migration 125); the migrator and postgres roles still have it, and `migrate reset` is usually run with those.
+- **Fix:** new `prisma/seed-guard.ts` `assertSeedTargetIsLocal(env)`: throws if `NODE_ENV=production`, if `DATABASE_URL` is missing or unparseable, or if its host is not one of `localhost`, `127.0.0.1`, `[::1]`, `postgres`, `db` (docker-compose). Called as the first statement of `main()`, before any delete. No override env var on purpose.
+- **Proof:** `prisma/seed-guard.test.ts` (12): allows the 5 local hosts; refuses Supabase pooler/direct, Railway internal and `localhost.evil.com`; refuses production even on localhost; refuses missing/bad URL; reads `seed.ts` source and asserts the guard call comes before the first `.deleteMany(`. The seed itself was never run. **Limits:** a remote DB tunnelled to `localhost` (SSH/`railway connect`) still passes.
+
 ## RC-196 — Deletion Vault snapshots never landed
 
 - **Component:** `packages/db/src/vault.ts` (`vaultDelete`, `getVaultClient`).
