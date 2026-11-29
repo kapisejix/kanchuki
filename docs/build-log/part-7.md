@@ -1075,3 +1075,12 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Migrations | 173, **draft — not run anywhere.** Owner applies; prod already live → `prisma migrate resolve --applied 173_rls_migrations_catchup`. |
 | Local runs | api tsc clean; Biome 2 files clean; API full suite 264 files passed / 3 skipped, 3635 tests passed / 12 skipped. |
 | Not done | Live state not re-checked (Supabase MCP unreachable this session). |
+
+## 2026-11-29 — CI main red: web lint + migration-replay `extensions` schema
+
+| Area | Change |
+|---|---|
+| Why | main CI red on two jobs. Web eslint: 1 error `react/no-unescaped-entities` at `MeasurementsCard.tsx:303`. Migration replay: CI log shows 000-171 replayed (073 applied fine); `172_app_role_extensions_search_path` failed `schema "extensions" does not exist` (3F000), so 173 never replayed. Same cause as the old 015 pin: the CI Postgres has no Supabase `extensions` schema. Not a migration bug, no RC. |
+| Fix | `MeasurementsCard.tsx`: `'` → `&apos;`. `scripts/check-migration-replay.sh` stub: `CREATE SCHEMA IF NOT EXISTS extensions` + Supabase default `search_path = "$user", public, extensions` for the CI role. 015 now replays for real (moves vector to `extensions`, like prod), so its KNOWN pin is removed; 009 pin stays. `ci.yml` migration-replay comment updated (only 009 pinned). Service image already `pgvector/pgvector:pg16`, unchanged. Branch `fix/ci-main-red`. |
+| Migrations | None edited, none run on any real DB. |
+| Local runs | `eslint apps/web/src`: 0 errors / 3 warnings. Replay on throwaway local `pgvector/pgvector:pg16` container: `replay OK`, 174 rows up to `173_rls_migrations_catchup`, vector in schema `extensions`, drift 83 lines (info). Container removed. |
