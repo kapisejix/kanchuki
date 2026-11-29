@@ -1074,3 +1074,12 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Migrations | None. |
 | Local runs | mobile vitest 69 files / 739 tests green; Biome clean on changed files; mobile tsc: new test clean, 3 errors in untouched files (`otp.tsx`, `mutation-queue.ts`, `offline-persister.ts`) from stale worktree deps (RN 0.81.5 installed vs 0.88.1 on this branch). |
 | Not done | FIXED promos already stored in rupees not corrected (prod data fix, owner decides). Not device-tested. |
+
+### 2026-11-29 — Clearable fields, mobile half + GST arrows + studio audience (bug hunt #36, RC-228)
+
+| Item | Detail |
+|---|---|
+| Branch / PR | `fix/clearable-fields-mobile` (off `fix/mobile-promo-paise`, #383) → `fix/mobile-promo-paise`, PR pending, not merged. |
+| Change | 4 edit screens send null for emptied fields; settings requires city; GST year arrows 2020..current year; studio modal uses product audience. |
+| Tests | `promotion-form-paise.test.tsx` +1 (red first); mobile suite 69 / 740 passed. |
+| Order | API half RC-227 must deploy first; then mobile build. |

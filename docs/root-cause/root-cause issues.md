@@ -12,6 +12,14 @@
 
 > **Split 2026-09-26:** this file grew past the 150k-char doc limit. RC-030 and older now live in [`root-cause issues (part 2, RC-030 and older).md`](./root-cause%20issues%20%28part%202%2C%20RC-030%20and%20older%29.md). Same tracker, same rules (see `README.md`) — split only, no content changed or dropped.
 
+## RC-228 — Mobile edit screens sent undefined for emptied fields
+
+- **Component:** `apps/mobile/app/customer/[id].tsx`, `app/growth/promotion-form.tsx`, `app/settings/index.tsx`, `src/hooks/useProductDetailForm.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#36). Emptying a field and saving kept the old value.
+- **Root cause:** payloads used `value || undefined` (promo: `...(min > 0 ? {...} : {})`), and `JSON.stringify` drops undefined, so the API never saw the change.
+- **Fix:** emptied fields send `null` (trimmed); customer `usual_size ?? null`. Settings: `Retailer.city` is NOT NULL, so save is disabled while city is blank instead of silently keeping the old one. Also: GST year arrows clamp to 2020..current year and disable at the bounds; ProductStudioModal takes `productAudience` so the model filter matches the server.
+- **Proof:** `promotion-form-paise.test.tsx` +1 (clearing the minimum sends null), red first; mobile suite 69 files / 740 passed, tsc clean. **Limits:** customer/settings/product payloads have no render test (one-line changes). Needs RC-227 deployed first, then a mobile build.
+
 ## RC-200 — Mobile flat-₹ promo saved in rupees, read as paise
 
 - **Component:** `apps/mobile/app/growth/promotion-form.tsx` (`handleSave`, edit-load `useEffect`).

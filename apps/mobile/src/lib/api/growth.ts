@@ -159,7 +159,7 @@ export type PromotionPayload = {
   code: string;
   discount_type: 'PERCENT' | 'FIXED';
   discount_value: number;
-  min_order_paise?: number;
+  min_order_paise?: number | null;
   product_ids?: string[];
   starts_at?: string;
   ends_at?: string;
