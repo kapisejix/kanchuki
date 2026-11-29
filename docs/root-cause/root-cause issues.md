@@ -43,6 +43,30 @@
 - **Fix:** `withPhoneSessionLock(phone, fn)`: per-phone Redis lock on the OTP client (short-fail), `SET NX EX 10`, polls every 100 ms up to 5 s, releases only its own token. Fails open (Redis down / wait timeout → runs anyway). The single caller wraps `ensureSupabaseSession`.
 - **Proof:** `msg91-otp.test.ts` +3 (second mint waits for the first, other phone not blocked, released on throw), `auth-msg91.test.ts` +1 (sign-in runs inside the lock), red first. **Limits:** release is get+del, not atomic (holder past 10 s TTL could free the next lock; noted in code).
 
+## RC-216 — Invoice PDF button did nothing on iOS
+
+- **Component:** `apps/web/src/app/billing/page.tsx` (`InvoiceList.openInvoicePdf`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#20). Tapping an invoice's PDF button on iPhone Safari did nothing, with no message.
+- **Root cause:** the handler awaited the signed-URL fetch and only then called `window.open(url, '_blank')`; the click's user-activation is gone by then, so the popup is blocked. The `catch {}` was empty, so a fetch failure was silent too.
+- **Fix:** `window.location.assign(url)` (same tab, the pattern `openCheckout` on the same page already uses for Razorpay) and a `pdfError` line under the Invoices heading when the fetch fails.
+- **Proof:** none automated (the page has no component test; behaviour is browser popup policy). tsc clean. **Limits:** opening the PDF leaves the billing page; Back returns. Not browser/device tested.
+
+## RC-215 — Trial retailer could not switch plan, PAST_DUE could double-subscribe
+
+- **Component:** `apps/api/src/routes/billing/billing-subscription.ts` (`POST /billing/subscription`), `apps/web/src/app/billing/page.tsx`, `apps/web/src/app/billing/lib.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#18). A retailer in trial who had picked a plan and tapped another got "You already have a subscription in progress. Cancel it before changing plans." but the page showed no Cancel button. A retailer whose subscription was PAST_DUE could pick a plan and get a second live Razorpay subscription.
+- **Root cause:** the API's "in progress" check (`Subscription.status in TRIAL, ACTIVE`) and the page's Cancel gate (`retailer.plan_status === 'ACTIVE'`) read different fields with different state sets. PAST_DUE is still live at Razorpay (charge retries) but was in neither.
+- **Fix:** API block list is TRIAL/ACTIVE/PAST_DUE. Web `hasLiveSubscription(status)` with the same three states, read from the latest `subscription.status` that `GET /billing/subscription` already returns; it gates the Cancel button, `active`/`current` on the plan cards and the "cancel first" hint. `POST /billing/cancel` already accepts any non-ended plan, so it is unchanged.
+- **Proof:** `billing.test.ts` +1 (subscribe check includes PAST_DUE) and `billing/__tests__/lib.test.ts` +1 (`hasLiveSubscription` true for the three, false for CANCELLED/COMPLETED/null); both red on the old code. Not browser tested.
+
+## RC-214 — Add-on packs charged GST-inclusive while the page said GST is added
+
+- **Component:** `apps/api/src/routes/billing/billing-addons.ts` (`POST /billing/addon-checkout`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#19). The billing page says "Prices shown are ex-GST; 18% GST added at checkout", but (e.g.) a ₹149 pack charged ₹149 and its invoice would show ₹126.27 + ₹22.73 GST.
+- **Root cause:** checkout sent `pack.price_paise` straight to the Razorpay payment link and stored it as `amount_inr`; the paid path splits `amount_inr` as GST-inclusive (`computeInclusiveGst`). Subscriptions, by contrast, charge base + GST (`computeSubscriptionGst`).
+- **Fix (owner chose option B, 2026-11-29: keep the copy, charge base + 18%):** `grossPaise = computeSubscriptionGst({ basePaise: pack.price_paise }).gross`, used for the payment link `amount`, the stored `amount_inr` and the response `amount_paise`. The callback and webhook compare the paid amount to `amount_inr`, and the invoice split reads it, so nothing else changes: invoice base = pack price, GST = 18% on top (round-trip exact for any integer base).
+- **Proof:** `billing.test.ts`: the valid-pack test now pins Razorpay `amount`, stored `amount_inr` and `amount_paise` at 17582 for a 14900 pack (red first); two older tests that pinned the ex-GST charge (59900, 9900) updated to 70682 / 11682. **Limits:** retailers pay 18% more per add-on than before; payment links created before deploy still charge, and are checked against, their old amount. Admin add-on price fields should be read as ex-GST.
+
 ## RC-213 — GST reports showed all-time totals for an out-of-range year
 
 - **Component:** `apps/api/src/routes/admin/admin-gst.ts` (summary, monthly, by-retailer, transactions), `apps/api/src/routes/growth/growth-gst.ts` (summary, monthly, transactions), `apps/web/src/app/admin/reports/gst/page.tsx`.

@@ -35,7 +35,7 @@ const blankCalls = sources(WEB_SRC).flatMap((file) =>
 
 describe('window.open new-tab calls', () => {
   it('finds the known _blank sites (the scan is not vacuous)', () => {
-    expect(blankCalls.length).toBeGreaterThanOrEqual(6);
+    expect(blankCalls.length).toBeGreaterThanOrEqual(5); // RC-216 removed the billing invoice-PDF _blank call
   });
 
   it('passes noopener on every _blank call', () => {
