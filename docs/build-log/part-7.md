@@ -1275,3 +1275,13 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Change | Customer / promotion / product update schemas accept `null` (`.nullish()`) for optional fields so an edit can clear them. |
 | Tests | `clearable-fields.test.ts` +4 (red first); full API suite 264 files / 3634 passed. |
 | Order | Deploy before the mobile half (RC-228), else new mobile gets 422. |
+## 2026-11-29 — RC-208: collection bulk-send only messages consented customers
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt #9. `POST /collections/:id/bulk-send` loaded customers without `consent_given: true`, so walk-ins who never opted in got WhatsApp templates (DPDP). Only unguarded WhatsApp send path. |
+| Fix | `consent_given: true` added to the customer `findMany`; response adds `skipped`. Branch `fix/bulk-send-consent` off main. |
+| Tests | New `collections-bulk-send.test.ts` (1): consented + non-consented pick → 1 Meta call, `sent: 1, skipped: 1`. Red on old code. |
+| Migrations | None. |
+| Local runs | API tsc 0 errors; collections tests 3 files / 29 passed; full API vitest see PR. Biome clean on touched files. |
+| Not done | Mobile bulk-send result does not show `skipped`. |

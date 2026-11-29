@@ -208,6 +208,14 @@
 - **Fix:** new `prisma/seed-guard.ts` `assertSeedTargetIsLocal(env)`: throws if `NODE_ENV=production`, if `DATABASE_URL` is missing or unparseable, or if its host is not one of `localhost`, `127.0.0.1`, `[::1]`, `postgres`, `db` (docker-compose). Called as the first statement of `main()`, before any delete. No override env var on purpose.
 - **Proof:** `prisma/seed-guard.test.ts` (12): allows the 5 local hosts; refuses Supabase pooler/direct, Railway internal and `localhost.evil.com`; refuses production even on localhost; refuses missing/bad URL; reads `seed.ts` source and asserts the guard call comes before the first `.deleteMany(`. The seed itself was never run. **Limits:** a remote DB tunnelled to `localhost` (SSH/`railway connect`) still passes.
 
+## RC-208 — Collection bulk-send messaged customers without consent
+
+- **Component:** `apps/api/src/routes/collections.ts` (`POST /collections/:id/bulk-send`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#9). A manager picking up to 100 customers, including walk-ins saved without consent, sent the retailer's WhatsApp Business template to all of them. DPDP risk: messaging people who never opted in.
+- **Root cause:** the route's `prisma.customer.findMany` filtered by id, retailer and `deleted_at` only. Every other customer-messaging path (campaign send `growth-campaigns-send.ts`, reactivation, passport-welcome via `canMessage()`) filters `consent_given: true`; this one was written separately and missed it.
+- **Fix:** add `consent_given: true` to the `where`. The response gains `skipped` = distinct ids picked minus customers messaged, so the app can say why fewer were sent. Existing clients ignore the extra field.
+- **Proof:** `collections-bulk-send.test.ts` sends to one consented and one non-consented customer; asserts the query carries `consent_given: true`, exactly one Meta call to the consented number, and `{ sent: 1, skipped: 1 }`. Red on old code. **Limits:** mobile does not show `skipped` yet.
+
 ## RC-201 — GST periods, invoice FY and invoice date used server time, not IST
 
 - **Component:** `apps/api/src/routes/admin/admin-gst.ts`, `apps/api/src/routes/growth/growth-gst.ts`, `apps/api/src/lib/gst-invoice-number.ts` (`getFinancialYear`), `apps/api/src/jobs/generate-gst-invoice.ts` (`formatInvoiceDate`).
