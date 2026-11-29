@@ -17,6 +17,30 @@ export async function handleTagProduct(data: TaggingJobData): Promise<void> {
   const { product_id, retailer_id, photo_url } = data;
   let quota: Awaited<ReturnType<typeof reserveTaggingQuota>> | undefined;
 
+  // RC-230: look the product up FIRST, scoped to its retailer and not trashed. A product
+  // trashed or purged after enqueue must cost no quota, no vision call and no write — and a
+  // purged one must not throw (P2025) into a BullMQ retry that pays for the AI each attempt.
+  // `current` also feeds the never-clobber rules below: only fill name/sku/description/
+  // subtype/styles/fabrics when still unset, never a retailer's manual edit on a re-tag.
+  const current = await prisma.product.findFirst({
+    where: { id: product_id, retailer_id, deleted_at: null },
+    select: {
+      name: true,
+      sku: true,
+      description: true,
+      subtype: true,
+      audience: true,
+      kids_age_group: true,
+      category_id: true,
+      styles: true,
+      fabrics: true,
+      occasions: true,
+      search_tags: true,
+      metadata: true,
+    },
+  });
+  if (!current) return;
+
   try {
     // F-010 / H6-2: weighted quota gate — atomically reserves the most expensive currently-
     // healthy provider's credits so the retailer can always afford whichever provider actually
@@ -39,25 +63,6 @@ export async function handleTagProduct(data: TaggingJobData): Promise<void> {
     // onProviderUsed: sums the real spend for settle() + per-call attribution log.
     const tags = await tagProductImageUrls([photo_url], {
       onProviderUsed: quota.onProviderUsed,
-    });
-
-    // Only fill name/sku/description/subtype/styles/fabrics when still unset
-    // — never clobber a retailer's manual edit on a later re-tag/retry.
-    const current = await prisma.product.findUnique({
-      where: { id: product_id },
-      select: {
-        name: true,
-        sku: true,
-        description: true,
-        subtype: true,
-        audience: true,
-        kids_age_group: true,
-        category_id: true,
-        styles: true,
-        fabrics: true,
-        occasions: true,
-        search_tags: true,
-      },
     });
 
     // F-024: auto-assign the merchandising category. Same never-clobber rule
@@ -148,7 +153,9 @@ export async function handleTagProduct(data: TaggingJobData): Promise<void> {
           ...(sku ? { sku } : {}),
           ...(tags.design_number_visible
             ? {
+                // RC-229: merge, never replace — metadata also holds translations + dummy flags.
                 metadata: {
+                  ...((current.metadata as Prisma.JsonObject | null) ?? {}),
                   design_number: tags.design_number_visible,
                   is_catalog_image: tags.is_catalog_image,
                 },

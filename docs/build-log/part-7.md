@@ -1064,3 +1064,13 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Local runs | main `2142d7e9`: typecheck 9/9; mobile 68 files / 735 tests; shared 21 files / 320 tests; Biome 1 error = gitignored `apps/mobile/expo-env.d.ts`. |
 | Not done | 319 older products have no embeddings (no backfill job). Ledger: reconciled same day, see next row. |
 | Ledger | `_prisma_migrations` was missing 67 rows (049-081, 127, 139-172), all applied by hand. Read-only check: every table/column/enum/type live, or dropped on purpose later (festival_backgrounds + IncentiveTriggerType by 082, gmb_configured_at by 146, social_templates by 156). Owner ran `prisma migrate resolve --applied` per name over the session pooler (:5432, `PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK=1` after Supavisor left an orphaned advisory lock 72707369 that needed `pg_terminate_backend`). Result: 178 rows, 173 applied, `migrate status` up to date. Transaction pooler :6543 hangs migrate. |
+## 2026-11-29 — RC-229/RC-230: Product.metadata merge + tag-product trashed guard
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt 2026-11-28 batch 4 (owner approved). Tag job with a visible design number replaced `Product.metadata` (wiped translations + dummy flags); products PUT did the same (latent). Tag job paid quota + vision call before checking the product existed / was not trashed; purged product → P2025 → retries paid again. |
+| Fix | `jobs/tag-product.ts`: product read moved to the top as `findFirst({ id, retailer_id, deleted_at: null })`, null → return; `metadata` selected and merged under design_number. `routes/products/products-crud.ts` PUT: metadata shallow-merged onto `existing.metadata`. Branch `fix/product-metadata-merge`. |
+| Tests | `tag-product.test.ts`: mock `findUnique` → `findFirst`; + merge test, + trashed/missing skip test. `products-size-chart.test.ts`: + 3 "metadata on update" tests. Red before fix, green after. |
+| Migrations | None. |
+| Local runs | api tsc clean; Biome 4 files clean; API full suite 263 files passed / 3 skipped, 3635 tests passed / 12 skipped. |
+| Not done | Wiped metadata on existing rows not restored. Read-then-write merge has no row lock. |

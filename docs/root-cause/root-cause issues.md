@@ -12,6 +12,22 @@
 
 > **Split 2026-09-26:** this file grew past the 150k-char doc limit. RC-030 and older now live in [`root-cause issues (part 2, RC-030 and older).md`](./root-cause%20issues%20%28part%202%2C%20RC-030%20and%20older%29.md). Same tracker, same rules (see `README.md`) — split only, no content changed or dropped.
 
+## RC-230 — Tag job charged AI quota for a trashed or purged product
+
+- **Component:** `apps/api/src/jobs/tag-product.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (batch 4). A product trashed after its tagging job was enqueued still cost the retailer AI credits and got tags written to the trashed row. A purged one made the final `product.update` throw P2025, the catch rethrew, and every BullMQ retry reserved quota and paid for the vision call again.
+- **Root cause:** `handleTagProduct` reserved quota and called `tagProductImageUrls` before it read the product, and that read was `findUnique({ id })` with no retailer or `deleted_at` scope. Embedding and catalog-sync already skip deleted rows; tagging did not.
+- **Fix:** the product read is now the first step: `findFirst({ where: { id, retailer_id, deleted_at: null } })`. No row → return: no quota, no AI call, no write, no throw (so no retry). The same row still feeds the never-clobber rules.
+- **Proof:** `tag-product.test.ts` "skips a trashed or missing product before reserving quota or calling the tagger" (retailer plan read, settle, tagger, product/photo writes, embedding all not called). **Limits:** mocked Prisma; a product trashed *during* the vision call is still tagged (the call is already paid by then).
+
+## RC-229 — A re-tag wiped Product.metadata (translations, dummy flags)
+
+- **Component:** `apps/api/src/jobs/tag-product.ts`, `apps/api/src/routes/products/products-crud.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (batch 4). When the tagger saw a design number, the product lost `metadata.translations` (growth-translate) and any `metadata.dummy` flag.
+- **Root cause:** both writers set `metadata` to a new object instead of merging: tag-product wrote `{ design_number, is_catalog_image }`, products `PUT /:id` wrote the client's object as-is (latent: no client sends metadata today). `growth-translate.ts` already merged correctly.
+- **Fix:** both shallow-merge onto the stored object (`existing.metadata` in PUT; `metadata` added to tag-product's `current` select). Sent keys win; nested objects are replaced, not deep-merged.
+- **Proof:** `tag-product.test.ts` "merges design_number into existing metadata instead of replacing it"; `products-size-chart.test.ts` "metadata on update" (merge, no prior metadata, not sent → untouched). **Limits:** mocked Prisma; read-then-write, so a translate running at the same instant can still lose a key (no row lock). Rows already wiped are not restored.
+
 ## RC-185 — My Style hid a saved palette whenever the feed failed
 
 - **Component:** `apps/web/src/app/(shopper)/my-style/page.tsx`, `apps/api/src/routes/public/public-my-style.ts`.
