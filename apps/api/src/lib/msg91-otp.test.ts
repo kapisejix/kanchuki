@@ -359,7 +359,13 @@ describe('withPhoneSessionLock (RC-225)', () => {
 
   it('does not block a different phone', async () => {
     let release!: () => void;
-    const first = withPhoneSessionLock('9876543210', () => new Promise<void>((r) => (release = r)));
+    const first = withPhoneSessionLock(
+      '9876543210',
+      () =>
+        new Promise<void>((r) => {
+          release = r;
+        }),
+    );
     await new Promise((r) => setTimeout(r, 20));
     await expect(withPhoneSessionLock('9123456789', async () => 'ok')).resolves.toBe('ok');
     release();
