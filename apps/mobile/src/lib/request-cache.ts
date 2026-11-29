@@ -15,6 +15,15 @@
 const inflight = new Map<string, Promise<unknown>>();
 const cache = new Map<string, { data: unknown; expiresAt: number }>();
 
+// RC-239: bumped on every clear (logout, mutation). A GET that started before a clear must not
+// write its response back afterwards — the key carries no auth, so after a logout the next
+// account would be served the previous account's data for the TTL.
+let generation = 0;
+function invalidateAll(): void {
+  generation++;
+  cache.clear();
+}
+
 /** Default TTL for cached GET responses (30s).  Set to 0 to disable. */
 const DEFAULT_GET_TTL_MS = 30_000;
 
@@ -90,6 +99,7 @@ export async function cachedFetch(
   // ── Build the actual fetch with timeout ─────────────────────────
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const startedIn = generation;
 
   const fetchPromise = (async () => {
     try {
@@ -100,6 +110,8 @@ export async function cachedFetch(
         const cloned = response.clone();
         try {
           const data = await cloned.json();
+          // RC-239: checked after the body read too — a clear can land while it streams.
+          if (startedIn !== generation) return response;
           // TTL jitter: each entry expires at base TTL + 0–50% random offset.
           cache.set(key, {
             data,
@@ -115,17 +127,23 @@ export async function cachedFetch(
       // triggered right after a POST/PUT/PATCH/DELETE can still be served
       // stale data from this cache even though react-query thinks it refetched.
       if (method !== 'GET' && response.ok) {
-        cache.clear();
+        invalidateAll();
       }
 
       return response;
     } finally {
       clearTimeout(timer);
-      inflight.delete(key);
     }
   })();
 
   inflight.set(key, fetchPromise);
+  // Only drop our own entry — after clearRequestCache() a newer request may own this key.
+  // Registered before the caller awaits, so it runs first; .catch keeps a rejection handled here.
+  fetchPromise
+    .finally(() => {
+      if (inflight.get(key) === fetchPromise) inflight.delete(key);
+    })
+    .catch(() => {});
   return fetchPromise;
 }
 
@@ -166,6 +184,6 @@ export async function cachedJsonRequest<T>(
 
 /** Clear the entire request cache (useful after logout or mutation). */
 export function clearRequestCache(): void {
-  cache.clear();
+  invalidateAll();
   inflight.clear();
 }
