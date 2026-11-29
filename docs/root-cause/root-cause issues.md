@@ -12,6 +12,22 @@
 
 > **Split 2026-09-26:** this file grew past the 150k-char doc limit. RC-030 and older now live in [`root-cause issues (part 2, RC-030 and older).md`](./root-cause%20issues%20%28part%202%2C%20RC-030%20and%20older%29.md). Same tracker, same rules (see `README.md`) — split only, no content changed or dropped.
 
+## RC-218 — Tag job wiped product metadata
+
+- **Component:** `apps/api/src/jobs/tag-product.ts` (`handleTagProduct`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#30). After AI tagging read a visible design number, the product's `metadata` held only `design_number` + `is_catalog_image`; any other key (the `dummy` marker used to exclude test rows) was gone.
+- **Root cause:** the update set `metadata` to a fresh object; Prisma replaces a Json column wholesale. The job already reads `current` for its never-clobber rule but did not select `metadata`.
+- **Fix:** `metadata: true` in the `current` select; the write spreads `current.metadata` before the two AI keys (AI keys still win on re-tag).
+- **Proof:** `tag-product.test.ts` +1 (existing `{ dummy, design_number }` → `{ dummy, design_number: new, is_catalog_image }`), red on the old code. **Limits:** products PATCH (`routes/products/products-crud.ts`) also replaces `metadata` with the client value; no web/mobile client sends it, deferred by owner 2026-11-29.
+
+## RC-217 — Queued AI jobs ran on trashed products
+
+- **Component:** `apps/api/src/jobs/studio-shoot.ts`, `apps/api/src/jobs/generate-ken-burns-video.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#28). A product trashed while its Studio Shoot job sat in the queue still got a paid generation and a new `ProductPhoto` on the trashed product; Ken Burns likewise.
+- **Root cause:** the queue is a trust boundary and the jobs re-check ownership there, but `ProductPhoto` has no `deleted_at` (soft delete lives on `Product`), and the re-checks never joined to the product's `deleted_at`. Ken Burns also read photos by `product_id` only, ignoring the job's `retailer_id`. Sibling jobs `generate-promo-video` / `ai-custom-design` / `generate-embedding` already filter `deleted_at: null`.
+- **Fix:** photo lookups add `product: { deleted_at: null }`; the Studio Shoot product lookup adds `deleted_at: null`; Ken Burns adds `retailer_id`. A trashed product now takes the existing "photo not found" path (Studio Shoot refunds its slot in `finally`).
+- **Proof:** `studio-shoot-quota.test.ts` +1 (both `where` clauses), `generate-ken-burns-video.test.ts` +1 source pin; both red on the old code. **Limits:** `tag-product` does not check `deleted_at` (tags a trashed product, no new rows); not fixed.
+
 ## RC-185 — My Style hid a saved palette whenever the feed failed
 
 - **Component:** `apps/web/src/app/(shopper)/my-style/page.tsx`, `apps/api/src/routes/public/public-my-style.ts`.

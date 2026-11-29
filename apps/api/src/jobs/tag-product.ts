@@ -57,6 +57,7 @@ export async function handleTagProduct(data: TaggingJobData): Promise<void> {
         fabrics: true,
         occasions: true,
         search_tags: true,
+        metadata: true,
       },
     });
 
@@ -148,7 +149,9 @@ export async function handleTagProduct(data: TaggingJobData): Promise<void> {
           ...(sku ? { sku } : {}),
           ...(tags.design_number_visible
             ? {
+                // Merge, never replace: other keys (dummy marker, provenance) must survive.
                 metadata: {
+                  ...(current?.metadata as Prisma.JsonObject | null),
                   design_number: tags.design_number_visible,
                   is_catalog_image: tags.is_catalog_image,
                 },

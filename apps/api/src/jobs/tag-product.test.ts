@@ -183,6 +183,26 @@ describe('handleTagProduct', () => {
     });
   });
 
+  it('RC-218: keeps existing metadata keys when writing design_number', async () => {
+    mockFindUniqueProduct.mockResolvedValue({
+      name: null,
+      sku: null,
+      description: null,
+      subtype: null,
+      metadata: { dummy: true, design_number: 'OLD' },
+    });
+    mockTagProductImageUrls.mockResolvedValue({ ...fakeTags, design_number_visible: 'DN-2201' });
+
+    await handleTagProduct(baseData);
+
+    expect(mockUpdateProduct).toHaveBeenCalledWith({
+      where: { id: 'prod_1' },
+      data: expect.objectContaining({
+        metadata: { dummy: true, design_number: 'DN-2201', is_catalog_image: false },
+      }),
+    });
+  });
+
   it('fills name/sku/description/subtype when currently unset', async () => {
     mockTagProductImageUrls.mockResolvedValue(fakeTags);
 
