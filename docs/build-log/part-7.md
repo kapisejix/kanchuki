@@ -1075,3 +1075,20 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Migrations | 173, **draft — not run anywhere.** Owner applies; prod already live → `prisma migrate resolve --applied 173_rls_migrations_catchup`. |
 | Local runs | api tsc clean; Biome 2 files clean; API full suite 264 files passed / 3 skipped, 3635 tests passed / 12 skipped. |
 | Not done | Live state not re-checked (Supabase MCP unreachable this session). |
+
+## 2026-11-29 — CI main red: web lint + migration-replay `extensions` schema
+
+| Area | Change |
+|---|---|
+| Why | main CI red on two jobs. Web eslint: 1 error `react/no-unescaped-entities` at `MeasurementsCard.tsx:303`. Migration replay: CI log shows 000-171 replayed (073 applied fine); `172_app_role_extensions_search_path` failed `schema "extensions" does not exist` (3F000), so 173 never replayed. Same cause as the old 015 pin: the CI Postgres has no Supabase `extensions` schema. Not a migration bug, no RC. |
+| Fix | `MeasurementsCard.tsx`: `'` → `&apos;`. First CI run on the PR showed mobile lint also red on main (same rule, `SizeChartEditor.tsx:93`, 2 errors) → same `&apos;` fix. `scripts/check-migration-replay.sh` stub: `CREATE SCHEMA IF NOT EXISTS extensions` + Supabase default `search_path = "$user", public, extensions` for the CI role. 015 now replays for real (moves vector to `extensions`, like prod), so its KNOWN pin is removed; 009 pin stays. `ci.yml` migration-replay comment updated (only 009 pinned). Service image already `pgvector/pgvector:pg16`, unchanged. Branch `fix/ci-main-red`. |
+| Migrations | None edited, none run on any real DB. |
+| Local runs | `eslint apps/web/src`: 0 errors / 3 warnings. `eslint apps/mobile/src`: 0 errors. Replay on throwaway local `pgvector/pgvector:pg16` container: `replay OK`, 174 rows up to `173_rls_migrations_catchup`, vector in schema `extensions`, drift 83 lines (info). Container removed. |
+
+## 2026-11-29 — e2e-web: 17 stale customer specs (no RC)
+
+| Area | Change |
+|---|---|
+| Why | With lint + replay green (#411), e2e-web showed 17 red (run 46254207375), red since #359 while hidden behind the failing quality job. Traced: all stale specs, app correct, no RC. |
+| Fix | Spec files only. A: `customer-my-stores` + `customer-stores-directory` stub `GET /v1/auth/otp/widget-config` (all-null = unset, as `auth.ts`). B: `customer-my-stores` stubs `GET /v1/public/my-style/profile` (StylePassport, #368). C: `customer-my-style-analyze`: hub button "My colours" (#365); `/profile` stub from state (palette now read there); `passport/wishlist` stub (shortlist); ready poll carries `confidence: 'high'` (missing = low = drape test); result screen copy "Your colours are ready" + in-sheet "Shop my colours" (#366, was "Your palette is ready" / "See my picks"); 1x1 PNG → in-spec 256 px grey checkerboard PNG (zlib + crc32) that passes the #366 quality gate; uploads via the gallery input because Chrome has a live camera (`hasLiveCamera`), consent test drops `navigator.mediaDevices` to keep the `capture="user"` fallback check. D: `customer-my-style-measurements` rewritten to the "Your size" card (#369/#372): usual-size picker, inches, "Add my size", `/profile` source, + usual-size save test. Same intents: consent before form, validation blocks the API call, save carries `consent_version`, remove clears, failed save = plain copy. |
+| Open (owner) | The blur check also blocks garment photos in Find similar (`analyze.ts` pixelProblems runs for both modes). Assumed intended, unchanged. |

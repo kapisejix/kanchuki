@@ -85,8 +85,8 @@ jobs:
         run: pnpm exec turbo test --filter=@kanchuki/web
 
   # RC-159: replays every prisma migration on an empty pgvector Postgres so a
-  # migration that breaks the history is caught at review time. 009 and 015
-  # already fail and are pinned inside the script; any other failure is red.
+  # migration that breaks the history is caught at review time. 009 already
+  # fails and is pinned inside the script; any other failure is red.
   migration-replay:
     runs-on: ubuntu-latest
     timeout-minutes: 10
