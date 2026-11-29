@@ -109,6 +109,21 @@ test.beforeAll(async () => {
       return;
     }
 
+    // MSG91 login widget config (#359): every page with a login form asks the
+    // API from the browser. The real route always answers 200; all-null = unset,
+    // which keeps the classic OTP form (auth.ts widget-config).
+    if (path === '/v1/auth/otp/widget-config' && req.method === 'GET') {
+      json(res, 200, {
+        data: {
+          widget_id: null,
+          token_auth: null,
+          widget_id_mobile: null,
+          token_auth_mobile: null,
+        },
+      });
+      return;
+    }
+
     // F-036 PushOptIn on /my-stores: no VAPID in CI, so the real API's null key.
     if (path === '/v1/public/passport/push/key') {
       json(res, 200, { public_key: null });
