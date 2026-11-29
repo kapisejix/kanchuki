@@ -184,6 +184,14 @@
 - **Fix:** `if (!q.success) throw q.error;` right after each `safeParse`; the shared error handler answers 422 `VALIDATION_ERROR`. Year cap raised to 2100 so the current year never fails. Web: year buttons call `setPage(1)`, are disabled below 2020 and above the current year; column reads `payments` (header "Payments"); Customer column and field removed.
 - **Proof:** `addon-gst-reports.test.ts` +8: all 7 endpoints with `year=2019` answer 422 and run no query; `/admin/gst/monthly?year=2031` returns 2031. All 8 red on the old code. Web page has no test (two field renames + button props; tsc checks the types). **Limits:** mobile GST screen year arrows are still unbounded; it now gets an error instead of wrong totals.
 
+## RC-212 — "Inactive N days" campaign filter matched everyone
+
+- **Component:** `apps/api/src/routes/growth/growth-helpers.ts` (`buildAudienceWhere`), `growth-campaigns/growth-campaigns-helpers.ts` (`resolveAudienceCustomerIds`), `growth-campaigns/growth-campaigns-reactivation.ts` (`POST /growth/reactivation-suggestions`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#14). An "inactive 60 days" campaign or a reactivation suggestion went to every consented customer, including people added the day before, so they got "we miss you".
+- **Root cause:** both paths computed a cutoff (`_cutoff`) and never used it. They used to subtract customers with a recent `CustomerInteraction`; that table was dropped in the 2026-08-31 teardown and the code was left with `active = []`. No other activity signal is recorded: `Customer.last_visit_at` is never written and `ProductSale` has no customer link.
+- **Fix (owner chose the fallback):** new `inactiveSinceWhere(days)` = `last_visit_at < cutoff OR (last_visit_at IS NULL AND created_at < cutoff)`. `buildAudienceWhere` adds it when `inactive_days` is set (so every audience caller gets it), and the reactivation query spreads it into its `where`. The dead post-filter code is gone; reactivation no longer loads names/phones it never returned.
+- **Proof:** `growth-audience-inactive.test.ts` (3) pins the where clause and cutoff for `buildAudienceWhere` and `resolveAudienceCustomerIds`; `growth-campaigns-reactivation.test.ts` +1 pins it for the route with `inactive_days: 30`. Both red on the old code. **Limits:** a customer added long ago who visits again still counts as inactive until something records visits (`last_visit_at`); needs a spec (sale linked to customer, or a "mark visit" action). Separate gap seen, not fixed: `never_purchased` is not in `buildAudienceWhere` either.
+
 ## RC-211 — Catalog-delegate token outlived a deactivated agent or a suspended/deleted shop
 
 - **Component:** `apps/api/src/plugins/auth.ts` (global preHandler, F-020 catalog-upload delegate branch).

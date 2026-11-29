@@ -1285,3 +1285,13 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Migrations | None. |
 | Local runs | API tsc 0 errors; collections tests 3 files / 29 passed; full API vitest see PR. Biome clean on touched files. |
 | Not done | Mobile bulk-send result does not show `skipped`. |
+## 2026-11-29 — RC-212: "inactive N days" audience filter works again (fallback)
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt #14. Campaign `inactive_days` and reactivation suggestions computed a cutoff and discarded it, so everyone counted as inactive. No visit data is recorded anywhere. |
+| Fix | Owner picked the fallback: `inactiveSinceWhere(days)` in `growth-helpers.ts` (`last_visit_at < cutoff`, else `created_at < cutoff`), used by `buildAudienceWhere` and the reactivation query; dead `active = []` code removed. Branch `fix/inactive-days-filter` off main. |
+| Tests | New `growth-audience-inactive.test.ts` (3), `growth-campaigns-reactivation.test.ts` +1. Red on old code. Date-only fake timers (full fake timers stall Fastify inject). |
+| Migrations | None. |
+| Local runs | API tsc 0; growth tests 10 files / 52 passed; full API vitest see PR; Biome clean on growth dir. |
+| Not done | Nothing writes `last_visit_at` (needs a visit-tracking spec). `never_purchased` missing from `buildAudienceWhere` (separate gap). |

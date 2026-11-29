@@ -29,8 +29,7 @@ export const AudienceSpecSchema = z.object({
   /** Behavioural filters. */
   min_total_spent_paise: z.number().int().min(0).optional(),
   max_budget_paise: z.number().int().min(0).optional(),
-  /** Reactivation: no interaction in the last N days. Resolved by the route
-   *  (needs a sub-query) into customer_ids before filtering. */
+  /** Reactivation: no recorded visit in the last N days (see inactiveSinceWhere). */
   inactive_days: z.number().int().min(1).max(3650).optional(),
   never_purchased: z.boolean().optional(),
   /** Lead-origin filter (roadmap B) — e.g. only QR-captured leads. */
@@ -100,7 +99,22 @@ export function buildAudienceWhere(
   if (spec.min_total_spent_paise != null) where.total_spent = { gte: spec.min_total_spent_paise };
   if (spec.max_budget_paise != null) where.budget_max = { lte: spec.max_budget_paise };
   if (spec.sources?.length) where.source = { in: spec.sources };
+  if (spec.inactive_days != null) Object.assign(where, inactiveSinceWhere(spec.inactive_days));
   return where;
+}
+
+/**
+ * RC-212: "inactive N days" = last visit before the cutoff. Nothing writes
+ * `last_visit_at` yet, so `created_at` stands in when it is null: customers
+ * added in the last N days are never "inactive".
+ * ponytail: a repeat visitor added long ago still counts as inactive until
+ * something (a sale linked to a customer, a "mark visit" tap) sets last_visit_at.
+ */
+export function inactiveSinceWhere(days: number) {
+  const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  return {
+    OR: [{ last_visit_at: { lt: cutoff } }, { last_visit_at: null, created_at: { lt: cutoff } }],
+  };
 }
 
 // ─── Record accumulators ──────────────────────────────────────────

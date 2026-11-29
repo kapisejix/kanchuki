@@ -175,17 +175,7 @@ export async function resolveAudienceCustomerIds(
   const where = buildAudienceWhere(spec, retailerId) as NonNullable<
     Parameters<typeof prisma.customer.findMany>[0]
   >['where'];
-  let customerIds = await prisma.customer
-    .findMany({ where, select: { id: true } })
-    .then((rows) => rows.map((r) => r.id));
-
-  if (spec.inactive_days != null) {
-    const _cutoff = new Date(Date.now() - spec.inactive_days * 24 * 60 * 60 * 1000);
-    // CustomerInteraction was dropped in the 2026-08-31 teardown, so this is
-    // always empty; typed rather than `any[]` so the `.map` below stays checked.
-    const active: { customer_id: string | null }[] = [];
-    const activeIds = new Set(active.map((a) => a.customer_id));
-    customerIds = customerIds.filter((id) => !activeIds.has(id));
-  }
-  return customerIds;
+  // inactive_days is part of `where` (RC-212).
+  const rows = await prisma.customer.findMany({ where, select: { id: true } });
+  return rows.map((r) => r.id);
 }
