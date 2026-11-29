@@ -1,12 +1,10 @@
-import { fetchImageBuffer, tagProductImageUrls, uploadBuffer } from '@kanchuki/ai';
+import { tagProductImageUrls } from '@kanchuki/ai';
 import { type Prisma, prisma } from '@kanchuki/db';
-import { classifyColorTone, isKidsAudience, normalizeAudience } from '@kanchuki/shared';
+import { isKidsAudience, normalizeAudience } from '@kanchuki/shared';
 import { reserveTaggingQuota } from '../lib/ai-usage.js';
-import { pickContrastBackground } from '../lib/backgrounds.js';
 import { resolveColorFamily } from '../lib/color-families.js';
 import { resolveAttributeNames } from '../lib/default-attributes.js';
 import { resolveCategoryId } from '../lib/default-categories.js';
-import { bumpPhotoUrlVersion, preserveOriginalPhoto } from '../lib/photo-cleanup.js';
 import { withUniqueSku } from '../lib/sku.js';
 import { AppError } from '../plugins/error-handler.js';
 import { maybeEnqueueProductSync } from './catalog-sync.js';
@@ -31,11 +29,7 @@ export async function handleTagProduct(data: TaggingJobData): Promise<void> {
       data: { ai_tagged: false },
     });
 
-    // Tag from the original, untouched photo FIRST. Background removal below
-    // overwrites this same r2_key/photo_url with a bg-stripped version, and
-    // general-purpose bg removal can over-strip a busy/patterned garment shot
-    // down to a near-blank cutout — feeding that into Claude Vision produced
-    // null category/color instead of a bad-but-present garment photo.
+    // Tag from the original, untouched photo (this job no longer removes backgrounds).
     // onProviderUsed: sums the real spend for settle() + per-call attribution log.
     const tags = await tagProductImageUrls([photo_url], {
       onProviderUsed: quota.onProviderUsed,

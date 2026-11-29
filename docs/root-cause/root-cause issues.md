@@ -12,6 +12,14 @@
 
 > **Split 2026-09-26:** this file grew past the 150k-char doc limit. RC-030 and older now live in [`root-cause issues (part 2, RC-030 and older).md`](./root-cause%20issues%20%28part%202%2C%20RC-030%20and%20older%29.md). Same tracker, same rules (see `README.md`) — split only, no content changed or dropped.
 
+## RC-237 — A discarded try-on job was re-marked FAILED when its run threw
+
+- **Component:** `apps/api/src/jobs/tryon.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#45). The shopper discards a try-on while the GPU is running; the run then throws (GPU error, or the R2 save after it). The row ends FAILED instead of DISCARDED, so the audit trail and any DISCARDED-based reporting are wrong.
+- **Root cause:** `markFailed` did `prisma.tryOnJob.update({ where: { id } })` with no status guard. The success path was already guarded (`status: { not: 'DISCARDED' }`), and the queued-discard check returns before the GPU, but the catch path was not.
+- **Fix:** `markFailed` itself filters `status: { not: 'DISCARDED' }` (Prisma 5 non-unique filter on `update`), so all 6 callers are covered; the resulting P2025 (no match) is swallowed, other errors still logged.
+- **Proof:** `tryon.test.ts`: "discarded mid-run then a throw" pins the guarded `where` and that no "failed to mark" error is logged (red before). **Limits:** mocked Prisma — the P2025-on-no-match behaviour of `update` with a non-unique filter is Prisma 5 documented behaviour, not exercised against a real DB here.
+
 ## RC-231 — 38 tables had RLS on the live DB only, not in any migration
 
 - **Component:** `packages/db/prisma/migrations`.

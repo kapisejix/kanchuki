@@ -76,7 +76,8 @@ async function garmentUrl(photo: { url: string; r2_key: string | null }): Promis
 async function markFailed(jobId: string, reason: string, gpuMs?: number): Promise<void> {
   await prisma.tryOnJob
     .update({
-      where: { id: jobId },
+      // RC-237: a job the shopper discarded stays DISCARDED (audit trail); no match → P2025.
+      where: { id: jobId, status: { not: 'DISCARDED' } },
       data: {
         status: 'FAILED',
         failure_reason: reason.slice(0, 500),
@@ -84,7 +85,10 @@ async function markFailed(jobId: string, reason: string, gpuMs?: number): Promis
         ...(gpuMs !== undefined && { gpu_ms: gpuMs }),
       },
     })
-    .catch((err) => console.error(`[try-on] failed to mark ${jobId} FAILED:`, err));
+    .catch((err) => {
+      if ((err as { code?: string }).code === 'P2025') return; // already DISCARDED (or gone)
+      console.error(`[try-on] failed to mark ${jobId} FAILED:`, err);
+    });
 }
 
 // The route reserved a TRY_ON_GENERATION slot for this job_id (retailer, plus the shopper's own
