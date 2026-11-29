@@ -1064,3 +1064,14 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Local runs | main `2142d7e9`: typecheck 9/9; mobile 68 files / 735 tests; shared 21 files / 320 tests; Biome 1 error = gitignored `apps/mobile/expo-env.d.ts`. |
 | Not done | 319 older products have no embeddings (no backfill job). Ledger: reconciled same day, see next row. |
 | Ledger | `_prisma_migrations` was missing 67 rows (049-081, 127, 139-172), all applied by hand. Read-only check: every table/column/enum/type live, or dropped on purpose later (festival_backgrounds + IncentiveTriggerType by 082, gmb_configured_at by 146, social_templates by 156). Owner ran `prisma migrate resolve --applied` per name over the session pooler (:5432, `PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK=1` after Supavisor left an orphaned advisory lock 72707369 that needed `pg_terminate_backend`). Result: 178 rows, 173 applied, `migrate status` up to date. Transaction pooler :6543 hangs migrate. |
+
+## 2026-11-29 — RC-231: RLS catch-up migration (bug hunt #21)
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt 2026-11-28 #21 (owner approved). 38 tables had RLS on live only; a rebuild from migrations would leave them readable by the anon key (payout bank details, social tokens, staff invites). |
+| Fix | New migration `173_rls_migrations_catchup`: idempotent DO loop, `ALTER TABLE %I ENABLE ROW LEVEL SECURITY` on the 38 (37 never enabled + `try_on_jobs`, dropped 082 / recreated 119). No policies (136), no FORCE. Branch `fix/rls-migrations-catchup`. |
+| Tests | New `apps/api/src/lib/rls-migrations.test.ts` (every table: last ENABLE ≥ last CREATE TABLE; reads loop form; red with the 38 before 173). `jobs/purge-rls-policy.test.ts`: reads loop-form enables, counts later `backend_roles_full_access` policies, + pin that fails without 173. |
+| Migrations | 173, **draft — not run anywhere.** Owner applies; prod already live → `prisma migrate resolve --applied 173_rls_migrations_catchup`. |
+| Local runs | api tsc clean; Biome 2 files clean; API full suite 264 files passed / 3 skipped, 3635 tests passed / 12 skipped. |
+| Not done | Live state not re-checked (Supabase MCP unreachable this session). |
