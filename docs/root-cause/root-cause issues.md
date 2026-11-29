@@ -12,6 +12,14 @@
 
 > **Split 2026-09-26:** this file grew past the 150k-char doc limit. RC-030 and older now live in [`root-cause issues (part 2, RC-030 and older).md`](./root-cause%20issues%20%28part%202%2C%20RC-030%20and%20older%29.md). Same tracker, same rules (see `README.md`) — split only, no content changed or dropped.
 
+## RC-227 — Update schemas rejected null, so cleared fields kept old values
+
+- **Component:** `apps/api/src/routes/customers.ts`, `growth/growth-promotions.ts`, `products/products-helpers.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#36). A retailer empties a field (customer email, promo minimum order, product notes...) and saves; the old value comes back.
+- **Root cause:** the mobile forms sent `undefined` (dropped from JSON), and the API schemas were `.optional()` only, so there was no way to say "clear": `null` would 422.
+- **Fix:** those fields are `.nullish()`. Customer PUT and product PUT pass the parsed body to `prisma.update`; promotion PATCH passes `min_order_paise` through (create already `?? null`). All target columns are nullable. `resolveColorFamily(null)` returns null, so clearing the colour clears `color_family`. Retailer `/me` already took null for owner_name/state/address_line1; `city` is NOT NULL and stays required.
+- **Proof:** `clearable-fields.test.ts` (null parses for every field; name/phone still reject null), red first. **Limits:** ships before RC-228 (mobile sends null); old mobile + new API is unchanged behaviour.
+
 ## RC-185 — My Style hid a saved palette whenever the feed failed
 
 - **Component:** `apps/web/src/app/(shopper)/my-style/page.tsx`, `apps/api/src/routes/public/public-my-style.ts`.
