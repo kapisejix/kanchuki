@@ -64,6 +64,14 @@
 - **Fix:** both shallow-merge onto the stored object (`existing.metadata` in PUT; `metadata` added to tag-product's `current` select). Sent keys win; nested objects are replaced, not deep-merged.
 - **Proof:** `tag-product.test.ts` "merges design_number into existing metadata instead of replacing it"; `products-size-chart.test.ts` "metadata on update" (merge, no prior metadata, not sent → untouched). **Limits:** mocked Prisma; read-then-write, so a translate running at the same instant can still lose a key (no row lock). Rows already wiped are not restored.
 
+## RC-227 — Update schemas rejected null, so cleared fields kept old values
+
+- **Component:** `apps/api/src/routes/customers.ts`, `growth/growth-promotions.ts`, `products/products-helpers.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#36). A retailer empties a field (customer email, promo minimum order, product notes...) and saves; the old value comes back.
+- **Root cause:** the mobile forms sent `undefined` (dropped from JSON), and the API schemas were `.optional()` only, so there was no way to say "clear": `null` would 422.
+- **Fix:** those fields are `.nullish()`. Customer PUT and product PUT pass the parsed body to `prisma.update`; promotion PATCH passes `min_order_paise` through (create already `?? null`). All target columns are nullable. `resolveColorFamily(null)` returns null, so clearing the colour clears `color_family`. Retailer `/me` already took null for owner_name/state/address_line1; `city` is NOT NULL and stays required.
+- **Proof:** `clearable-fields.test.ts` (null parses for every field; name/phone still reject null), red first. **Limits:** ships before RC-228 (mobile sends null); old mobile + new API is unchanged behaviour.
+
 ## RC-226 — Staff never relinked after a Supabase user was recreated
 
 - **Component:** `apps/api/src/routes/auth.ts` (staff login detection).

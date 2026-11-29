@@ -1267,3 +1267,11 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Migrations | None. |
 | Local runs | shared tsc clean, 21 files / 335 tests; api tsc clean, 264 files / 3635 tests passed (12 skipped); web 93 files / 909 tests; Biome clean. |
 | Not done | Prisma audience-NULL keyword fallback still `contains`; stored `products.audience` not re-classified. |
+### 2026-11-29 — Clearable fields, API half (bug hunt #36, RC-227)
+
+| Item | Detail |
+|---|---|
+| Branch / PR | `fix/clearable-fields-api` → main, PR pending, not merged, not deployed. |
+| Change | Customer / promotion / product update schemas accept `null` (`.nullish()`) for optional fields so an edit can clear them. |
+| Tests | `clearable-fields.test.ts` +4 (red first); full API suite 264 files / 3634 passed. |
+| Order | Deploy before the mobile half (RC-228), else new mobile gets 422. |
