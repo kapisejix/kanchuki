@@ -8,7 +8,9 @@ import { isIP } from 'node:net';
 // request to its own private network or cloud metadata endpoint (SSRF).
 
 const MAX_REDIRECTS = 3;
-const FETCH_TIMEOUT_MS = 15_000;
+// One deadline for the whole call: every redirect hop AND the body read. A timer
+// cleared once headers arrived let a slow-drip body hang a worker slot (RC-219).
+const FETCH_TIMEOUT_MS = 60_000;
 const MAX_BYTES = 25 * 1024 * 1024; // generous ceiling for a single photo/PDF
 
 function isPrivateOrReservedIp(ip: string): boolean {
@@ -52,8 +54,9 @@ async function assertPublicHost(hostname: string): Promise<void> {
 /**
  * fetch() hardened against SSRF for URLs supplied by users/third parties:
  * blocks private/loopback/link-local/metadata IPs (checked on the initial
- * host and again on every redirect hop), caps redirects, request duration,
- * and declared response size. Always pair with readCappedBuffer() below
+ * host and again on every redirect hop), caps redirects, total duration
+ * (headers + body, `timeoutMs`; a caller `init.signal` wins), and declared
+ * response size. Always pair with readCappedBuffer() below
  * instead of res.arrayBuffer() so an undeclared/chunked body can't exceed
  * the cap either.
  *
@@ -68,7 +71,9 @@ export async function ssrfSafeFetch(
   inputUrl: string,
   init?: RequestInit,
   maxBytes = MAX_BYTES,
+  timeoutMs = FETCH_TIMEOUT_MS,
 ): Promise<Response> {
+  const signal = init?.signal ?? AbortSignal.timeout(timeoutMs);
   let currentUrl = inputUrl;
   for (let redirects = 0; ; redirects++) {
     const parsed = new URL(currentUrl);
@@ -77,18 +82,7 @@ export async function ssrfSafeFetch(
     }
     await assertPublicHost(parsed.hostname);
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-    let res: Response;
-    try {
-      res = await fetch(parsed.toString(), {
-        ...init,
-        redirect: 'manual',
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timeout);
-    }
+    const res = await fetch(parsed.toString(), { ...init, redirect: 'manual', signal });
 
     if ([301, 302, 303, 307, 308].includes(res.status)) {
       const location = res.headers.get('location');

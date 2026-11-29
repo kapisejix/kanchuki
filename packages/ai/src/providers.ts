@@ -620,6 +620,8 @@ async function geminiGenerateContent(
       {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+        // Covers headers and the res.json() body read (RC-219; Claude/OpenAI: RC-079).
+        signal: AbortSignal.timeout(SDK_TIMEOUT_MS),
         body: JSON.stringify({
           contents: [{ role: 'user', parts }],
           generationConfig: {

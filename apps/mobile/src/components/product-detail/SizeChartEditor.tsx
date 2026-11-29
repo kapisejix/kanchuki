@@ -90,7 +90,7 @@ export function SizeChartEditor({ sizes, rows, onChange, error }: Props) {
         {open ? <ChevronUp size={16} color="#64748b" /> : <ChevronDown size={16} color="#64748b" />}
       </AnimatedPressable>
       <Text className="text-xs text-heliotrope-500 mt-2">
-        Shoppers who saved their measurements see 'Your size' on this item.
+        Shoppers who saved their measurements see &apos;Your size&apos; on this item.
       </Text>
 
       {open && (
