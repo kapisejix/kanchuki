@@ -105,6 +105,51 @@ describe('handleGenerateGstInvoice - add-on purchase', () => {
     );
   });
 
+  // RC-232: a ₹0 base is a real value, not "missing" — must invoice, not retry forever.
+  it('zero base (₹0 pack) still generates the invoice', async () => {
+    m.addonFind.mockResolvedValue({
+      ...PURCHASE,
+      amount_inr: 0,
+      amount_excluding_gst: 0,
+      gst_amount: 0,
+      igst_amount: null,
+    });
+    await handleGenerateGstInvoice({ addon_purchase_id: 'ap_1' });
+    expect(m.pdf.mock.calls[0]?.[0]).toMatchObject({ basePaise: 0, grossPaise: 0 });
+    expect(m.addonUpdate).toHaveBeenCalledOnce();
+  });
+
+  it('null base still throws (columns really missing)', async () => {
+    m.addonFind.mockResolvedValue({ ...PURCHASE, amount_excluding_gst: null });
+    await expect(handleGenerateGstInvoice({ addon_purchase_id: 'ap_1' })).rejects.toThrow(
+      /missing GST columns/,
+    );
+  });
+
+  it('zero base subscription payment still generates the invoice', async () => {
+    m.payFind.mockResolvedValue({
+      id: 'p_1',
+      retailer_id: 'r_1',
+      subscription: { plan: 'STARTER' },
+      amount_inr: 0,
+      gst_invoice_number: 'KAN/26-27/000002',
+      amount_excluding_gst: 0,
+      gst_amount: 0,
+      gst_rate: 0.18,
+      cgst_amount: null,
+      sgst_amount: null,
+      igst_amount: null,
+      sac_code: '998314',
+      place_of_supply: null,
+      invoice_generated_at: null,
+      paid_at: new Date('2026-11-16T10:00:00Z'),
+    });
+    m.payUpdate.mockResolvedValue({});
+    await handleGenerateGstInvoice({ payment_id: 'p_1' });
+    expect(m.pdf.mock.calls[0]?.[0]).toMatchObject({ basePaise: 0 });
+    expect(m.payUpdate).toHaveBeenCalledOnce();
+  });
+
   it('no platform GST profile throws (retried once the profile exists)', async () => {
     m.gstProfile.mockResolvedValue(null);
     await expect(handleGenerateGstInvoice({ addon_purchase_id: 'ap_1' })).rejects.toThrow(

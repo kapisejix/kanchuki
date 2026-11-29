@@ -1075,3 +1075,13 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Migrations | 173, **draft — not run anywhere.** Owner applies; prod already live → `prisma migrate resolve --applied 173_rls_migrations_catchup`. |
 | Local runs | api tsc clean; Biome 2 files clean; API full suite 264 files passed / 3 skipped, 3635 tests passed / 12 skipped. |
 | Not done | Live state not re-checked (Supabase MCP unreachable this session). |
+
+## 2026-11-29 — RC-232: ₹0 GST base invoiced (bug hunt #46)
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt 2026-11-28 #46 (owner approved). Falsy check on `amount_excluding_gst` → ₹0 payment never invoiced, backfill re-queued it forever. |
+| Fix | `generate-gst-invoice.ts`: `== null` instead of `!` in the subscription and add-on checks. Branch `fix/gst-invoice-zero-base`. |
+| Tests | `generate-gst-invoice.test.ts` +3 (₹0 add-on, ₹0 subscription, null base throws). |
+| Migrations | None. |
+| Local runs | api tsc clean; Biome 2 files clean; API full suite 264 files passed / 3 skipped, 3638 tests passed / 12 skipped. | |
