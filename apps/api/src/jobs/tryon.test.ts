@@ -363,6 +363,24 @@ describe('handleTryOn', () => {
     expect(mockRefund).toHaveBeenCalledWith('tryon_1', 'TRY_ON_GENERATION');
   });
 
+  // RC-237: a job discarded while the GPU ran, whose run then throws, stays DISCARDED.
+  it('discarded mid-run then a throw: markFailed never flips DISCARDED to FAILED', async () => {
+    mockGenerateTryOn.mockRejectedValue(new Error('RunPod timeout'));
+    // The guarded update matches nothing (row is DISCARDED) → Prisma P2025.
+    mockJobUpdate.mockRejectedValue(Object.assign(new Error('not found'), { code: 'P2025' }));
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(handleTryOn(DATA)).rejects.toThrow('RunPod timeout');
+
+    expect(mockJobUpdate.mock.calls[0]?.[0].where).toEqual({
+      id: 'tryon_1',
+      status: { not: 'DISCARDED' },
+    });
+    // P2025 here is the expected "already discarded", not a write failure.
+    expect(err.mock.calls.some((c) => String(c[0]).includes('failed to mark'))).toBe(false);
+    err.mockRestore();
+  });
+
   it('a throw AFTER the GPU returned (R2 save) keeps the slot spent', async () => {
     mockSaveTryOnResultToR2.mockRejectedValue(new Error('R2 down'));
 

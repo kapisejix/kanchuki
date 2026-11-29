@@ -32,7 +32,7 @@ vi.mock('@kanchuki/db', () => ({
   prisma: {
     defaultProductCategory: { findMany: vi.fn().mockResolvedValue([]) },
     defaultProductAttribute: { findMany: vi.fn().mockResolvedValue([]) },
-    staff: { findFirst: mockStaffFindFirst, update: mockStaffUpdate },
+    staff: { findFirst: mockStaffFindFirst, update: mockStaffUpdate, updateMany: vi.fn() },
     teamMember: { findFirst: mockTeamMemberFindFirst },
     retailer: {
       findUnique: mockRetailerFindUnique,

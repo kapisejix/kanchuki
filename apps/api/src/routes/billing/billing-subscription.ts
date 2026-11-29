@@ -66,7 +66,7 @@ export const billingSubscriptionRoutes: FastifyPluginAsync = async (server) => {
     // then returns whichever row was created last, so the "selected" plan
     // flips unpredictably. Block on ANY non-cancelled row instead.
     const existingSubscription = await prisma.subscription.findFirst({
-      where: { retailer_id: request.retailerId, status: { in: ['TRIAL', 'ACTIVE'] } },
+      where: { retailer_id: request.retailerId, status: { in: ['TRIAL', 'ACTIVE', 'PAST_DUE'] } },
     });
     if (existingSubscription) {
       throw validationError(
