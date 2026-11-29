@@ -12,6 +12,22 @@
 
 > **Split 2026-09-26:** this file grew past the 150k-char doc limit. RC-030 and older now live in [`root-cause issues (part 2, RC-030 and older).md`](./root-cause%20issues%20%28part%202%2C%20RC-030%20and%20older%29.md). Same tracker, same rules (see `README.md`) — split only, no content changed or dropped.
 
+## RC-211 — Catalog-delegate token outlived a deactivated agent or a suspended/deleted shop
+
+- **Component:** `apps/api/src/plugins/auth.ts` (global preHandler, F-020 catalog-upload delegate branch).
+- **Symptom:** found in the 2026-11-28 bug hunt (#13). A Kanchuki team member on a CATALOG_UPLOAD ticket keeps an 8 h token. If the member was deactivated, or the shop was suspended or soft-deleted, the token still created and edited products until the ticket was closed or the token expired.
+- **Root cause:** the liveness check re-read only the ticket (`ticket_type`, `status`, `retailer_id`, `assigned_to_id`). Support sessions (`supportGrantLive`) also check `team_member.is_active` and the shop's `is_suspended`/`deleted_at`; the older catalog branch never got those checks.
+- **Fix:** the same `supportTicket.findUnique` now selects `assigned_to: { is_active }` and `retailer: { is_suspended, deleted_at }`; `stillLive` requires an active agent and a live, unsuspended shop. Otherwise 401 "This catalog upload session has ended". No extra query.
+- **Proof:** `plugins/auth-liveness.test.ts` mounts the real `authPlugin` with a real signed catalog token: live ticket/agent/shop → 200; agent deactivated, shop suspended, shop deleted → 401 each. The three 401 cases fail on the old code.
+
+## RC-210 — Staff of a deleted shop kept API access and token refresh
+
+- **Component:** `apps/api/src/plugins/auth.ts` (staff branch of the global preHandler), `apps/api/src/routes/auth.ts` (`POST /auth/refresh`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#12). After an owner soft-deleted the shop, a manager's or salesperson's existing token still read and wrote customers and products until the purge. Owner and staff of the deleted shop could also keep refreshing their session.
+- **Root cause:** the preHandler's `prisma.staff.findFirst` filtered `auth_user_id` and `is_active` only, and checked `retailer.is_suspended` but not `retailer.deleted_at`. OTP login (`routes/auth.ts` staff lookup) and the owner branch already exclude deleted shops. `/auth/refresh` (F-015) checked suspension only.
+- **Fix:** preHandler staff `where` adds `retailer: { deleted_at: null }`, so staff of a deleted shop fall to the existing 403 `RETAILER_NOT_FOUND`. Refresh selects `deleted_at` for the owner's shop and the staff member's shop; if either is deleted it signs the Supabase session out and returns 403 `ACCOUNT_DELETED`. 403, not login's 409, because the mobile client treats a refresh 403 as "session gone" and logs out (RC-202).
+- **Proof:** `plugins/auth-liveness.test.ts` (real plugin, signed HS256 Supabase JWT, where-honouring staff mock): deleted shop → 403, live shop → 200. `routes/auth-refresh.test.ts`: deleted owner → 403 + signOut, deleted shop staff → 403 + signOut, live owner/staff → 200. The deleted cases fail on the old code. **Limits:** if one auth user is active staff at two shops and one is deleted, refresh may pick the deleted row and refuse (no multi-shop staff today).
+
 ## RC-185 — My Style hid a saved palette whenever the feed failed
 
 - **Component:** `apps/web/src/app/(shopper)/my-style/page.tsx`, `apps/api/src/routes/public/public-my-style.ts`.

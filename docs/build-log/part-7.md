@@ -1064,3 +1064,13 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Local runs | main `2142d7e9`: typecheck 9/9; mobile 68 files / 735 tests; shared 21 files / 320 tests; Biome 1 error = gitignored `apps/mobile/expo-env.d.ts`. |
 | Not done | 319 older products have no embeddings (no backfill job). Ledger: reconciled same day, see next row. |
 | Ledger | `_prisma_migrations` was missing 67 rows (049-081, 127, 139-172), all applied by hand. Read-only check: every table/column/enum/type live, or dropped on purpose later (festival_backgrounds + IncentiveTriggerType by 082, gmb_configured_at by 146, social_templates by 156). Owner ran `prisma migrate resolve --applied` per name over the session pooler (:5432, `PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK=1` after Supavisor left an orphaned advisory lock 72707369 that needed `pg_terminate_backend`). Result: 178 rows, 173 applied, `migrate status` up to date. Transaction pooler :6543 hangs migrate. |
+## 2026-11-29 — RC-210 + RC-211: staff and catalog-delegate sessions end with the shop
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt #12 + #13. Staff of a soft-deleted shop kept API access and token refresh until purge; a catalog-delegate token survived a deactivated agent or a suspended/deleted shop for up to 8 h. |
+| Fix | `plugins/auth.ts`: staff `where` adds `retailer: { deleted_at: null }` (RC-210); catalog ticket query selects `assigned_to.is_active` + `retailer.is_suspended/deleted_at` and `stillLive` requires them (RC-211). `routes/auth.ts` `/auth/refresh`: deleted shop (owner or staff) → signOut + 403 `ACCOUNT_DELETED` (RC-210). Branch `fix/auth-liveness-retailer-state` off main. |
+| Tests | New `plugins/auth-liveness.test.ts` (6, real `authPlugin` + signed tokens) and `routes/auth-refresh.test.ts` (3). 6 cases red on old code. |
+| Migrations | None. |
+| Local runs | API tsc 0; plugins + auth route tests 12 files / 170 passed; full API vitest see PR; Biome clean on touched files. |
+| Not done | Multi-shop staff edge in refresh (see RC-210 limits). |
