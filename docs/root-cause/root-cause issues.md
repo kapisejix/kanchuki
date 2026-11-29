@@ -73,6 +73,30 @@
 - **Fix:** `withPhoneSessionLock(phone, fn)`: per-phone Redis lock on the OTP client (short-fail), `SET NX EX 10`, polls every 100 ms up to 5 s, releases only its own token. Fails open (Redis down / wait timeout → runs anyway). The single caller wraps `ensureSupabaseSession`.
 - **Proof:** `msg91-otp.test.ts` +3 (second mint waits for the first, other phone not blocked, released on throw), `auth-msg91.test.ts` +1 (sign-in runs inside the lock), red first. **Limits:** release is get+del, not atomic (holder past 10 s TTL could free the next lock; noted in code).
 
+## RC-224 — Long maintenance jobs delayed the publish tick and GST invoices
+
+- **Component:** `apps/api/src/jobs/index.ts`, `apps/api/src/jobs/queue.ts`, `apps/api/src/jobs/rewatermark-showcase-designs.ts`, `packages/shared/src/constants/index.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#29). A long nightly backup, R2 compress pass, backfill or Ken Burns render blocked every other maintenance job: the 5-min `schedule-publish-tick` (scheduled posts late), `generate-gst-invoice`, `instagram-reel-finish`, sweeps and pushes waited behind it.
+- **Root cause:** every maintenance job name ran on one queue with one worker at concurrency 1.
+- **Fix:** new `QUEUES.MAINTENANCE_HEAVY` with its own concurrency-1 worker; both workers use the same `runMaintenanceJob`, so a job already queued on the old lane still runs. `HEAVY_MAINTENANCE_JOBS` (backup, compress, measure-r2, catalog full sync, embedding/color/ai-field backfills, purge, rewatermark, ken-burns) picks the lane in `addCron`; the four heavy producers enqueue on the heavy queue. Boot prunes each moved name's old repeatable off the light queue (registered with an empty pattern, so `pruneStaleRepeatables` removes it).
+- **Proof:** `maintenance-heavy-queue.test.ts` (5 source pins: queue name, exact heavy list, two workers one processor, cron routing + prune, producers), red first. **Limits:** not run against real Redis; first boot after deploy logs one "removed stale repeatable" per moved cron.
+
+## RC-223 — Rotated provider and R2 keys were never re-read
+
+- **Component:** `packages/ai/src/providers.ts`, `packages/ai/src/embedder.ts`, `packages/ai/src/r2.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#27). Admin rotates `ANTHROPIC_API_KEY` (or OpenAI, or the R2 pair) in the vault; calls keep using the revoked key → 401 + provider cooldown until the next deploy.
+- **Root cause:** `getSecret` was designed for live rotation (30 s cache), but the Claude/OpenAI client maps and the embedder singleton cached the client by key name and read the key once. The R2 `S3Client` used an async credentials provider without `expiration`; AWS SDK v3 memoizes such credentials forever (checked on `@aws-sdk/client-s3` 3.1075.0: two calls → one provider call).
+- **Fix:** `clientForKey(cache, cacheKey, apiKeyName, build)` reads `getSecret` on each call and rebuilds the client only when the value changed; used by the Claude, OpenAI-compatible and embedder clients. R2 credentials return `expiration: now + 30 s`, inside the SDK's 5 min refresh window, so every request re-asks `getSecret`.
+- **Proof:** `providers.test.ts` +2 (Claude and OpenAI rebuild on rotation; reuse while unchanged), `embedder.test.ts` +1, `r2-credentials.test.ts` (presigned URL `X-Amz-Credential` switches to the rotated key), red first except the reuse control. **Limits:** `admin-backups.ts` and `admin-data.ts` build their own S3 clients from `process.env`, so a vault-only rotation does not reach them (follow-up).
+
+## RC-222 — Compress cron degraded posters and preserved originals
+
+- **Component:** `apps/api/src/jobs/compress-r2-images.ts`, `scripts/compress-r2-images.ts`, `packages/shared/src/constants/index.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#24). At 04:30 UTC every `.jpg` over 80 KB was re-encoded in place, including AI posters under `retailers/<id>/designs/` (rendered at a 450 KB budget) and the `*-original.jpg` raw photos photo cleanup keeps for the before/after slider.
+- **Root cause:** the cron's exclusion list had no entry for either; the manual script kept its own older copy (also missing `uploads/pending/`).
+- **Fix:** `COMPRESS_EXCLUDE_SUBSTRINGS` + `isCompressExcluded(key)` in `@kanchuki/shared` (adds `/designs/` and a `-original.<ext>` suffix match); cron and script both call it; audit metadata lists the same exclusions.
+- **Proof:** `compress-r2-images.test.ts` exclusion case +2 keys (poster, original), red first. **Limits:** objects already re-encoded are not restored; `showcase-designs/` (raw + watermarked) is still compressed, unchanged.
+
 ## RC-221 — Kidswear got adult-model shoots and person videos
 
 - **Component:** `packages/shared/src/studio-gating.ts`, `apps/api/src/routes/products/products-studio.ts`, `apps/api/src/routes/products/products-video-ai.ts`, `apps/api/src/jobs/studio-shoot.ts`, `apps/api/src/lib/studio-shoot.ts`.

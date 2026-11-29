@@ -1,5 +1,5 @@
 import { QUEUES } from '@kanchuki/shared';
-import { type Queue, Worker } from 'bullmq';
+import { type Job, type Queue, Worker } from 'bullmq';
 import { reportJobFailure } from '../lib/job-failure.js';
 import { MY_STYLE_QUOTA } from '../lib/my-style-analysis.js';
 import { refundCustomerJobQuota, refundJobQuota } from '../lib/quota.js';
@@ -47,6 +47,7 @@ import { handlePurgeSoftDeleted, pruneCustomerInteractions } from './purge-soft-
 import {
   getCatalogSyncQueue,
   getEmbeddingQueue,
+  getMaintenanceHeavyQueue,
   getMaintenanceQueue,
   getMyStyleAnalyzeQueue,
   getPromoVideoQueue,
@@ -74,6 +75,21 @@ import { handleTryOn } from './tryon.js';
 import type { TryOnJobData } from './tryon.js';
 
 // Redis + queue accessors live in ./queue.js (shared with every producer).
+
+// RC-224: long batch jobs run on QUEUES.MAINTENANCE_HEAVY so they never delay the light lane
+// (5-min publish tick, GST invoices, reel-finish, sweeps, pushes). Crons route by this set.
+const HEAVY_MAINTENANCE_JOBS = new Set([
+  'backup-database',
+  'compress-r2-images',
+  'measure-r2-storage',
+  'catalog-daily-full-sync',
+  'embedding-backfill',
+  'color-family-backfill',
+  'backfill-missing-ai-fields',
+  'purge-soft-deleted',
+  'rewatermark-showcase-designs',
+  'generate-ken-burns-video',
+]);
 export { getRedis };
 
 // ─── Job Producers ────────────────────────────────────────────────
@@ -114,14 +130,14 @@ export interface CompressR2ImagesJobData {
 }
 
 export async function addCompressR2ImagesJob(data?: CompressR2ImagesJobData): Promise<void> {
-  await getMaintenanceQueue().add('compress-r2-images', data ?? {}, {
+  await getMaintenanceHeavyQueue().add('compress-r2-images', data ?? {}, {
     removeOnComplete: { count: 10 },
     removeOnFail: { count: 10 },
   });
 }
 
 export async function addMeasureR2StorageJob(): Promise<void> {
-  await getMaintenanceQueue().add(
+  await getMaintenanceHeavyQueue().add(
     'measure-r2-storage',
     {},
     {
@@ -132,7 +148,7 @@ export async function addMeasureR2StorageJob(): Promise<void> {
 }
 
 export async function addKenBurnsVideoJob(data: KenBurnsVideoJobData): Promise<void> {
-  await getMaintenanceQueue().add('generate-ken-burns-video', data, {
+  await getMaintenanceHeavyQueue().add('generate-ken-burns-video', data, {
     removeOnComplete: { count: 50 },
     removeOnFail: { count: 20 },
   });
@@ -278,90 +294,98 @@ export async function startWorkers(): Promise<void> {
     { connection: redis, concurrency: 2 },
   );
 
-  const maintenanceWorker = new Worker(
-    QUEUES.MAINTENANCE,
-    async (job) => {
-      switch (job.name) {
-        case 'backfill-missing-ai-fields':
-          return handleBackfillMissingAiFields();
-        case 'purge-soft-deleted': {
-          const result = await handlePurgeSoftDeleted();
-          await pruneCustomerInteractions();
-          return result;
-        }
-        case 'referral-qualify':
-          return handleReferralQualify();
-        case 'referral-accrue':
-          return handleReferralAccrue();
-        case 'referral-payout':
-          return handleReferralPayout('cron');
-        case 'engagement-aggregate':
-          return handleEngagementAggregate();
-        case 'backup-database': {
-          const data = (job.data ?? {}) as { type?: 'daily' | 'weekly' | 'manual' };
-          return handleBackupDatabase(data.type ?? 'daily');
-        }
-        case 'compress-r2-images': {
-          const data = (job.data ?? {}) as CompressR2ImagesJobData;
-          return handleCompressR2Images(data);
-        }
-        case 'measure-r2-storage':
-          return handleMeasureR2Storage();
-        case 'catalog-daily-full-sync':
-          return handleDailyCatalogSync();
-        case 'generate-ken-burns-video': {
-          const data = job.data as KenBurnsVideoJobData;
-          return handleGenerateKenBurnsVideo(data);
-        }
-        case 'embedding-backfill':
-          return handleEmbeddingBackfill();
-        case 'color-family-backfill':
-          return handleColorFamilyBackfill();
-        case 'generate-gst-invoice': {
-          const data = job.data as GenerateGstInvoiceJobData;
-          return handleGenerateGstInvoice(data);
-        }
-        case 'backfill-gst-invoices':
-          return handleBackfillGstInvoices(addGenerateGstInvoiceJob);
-        case 'rewatermark-showcase-designs': {
-          const data = (job.data ?? {}) as RewatermarkShowcaseDesignsJobData;
-          return handleRewatermarkShowcaseDesigns(data);
-        }
-        case 'tryon-deletion-sweep':
-          return handleTryOnDeletionSweep();
-        case 'schedule-publish-tick':
-          return handleSchedulePublishTick();
-        case 'schedule-token-health':
-          return handleScheduleTokenHealth();
-        case 'gbp-review-sync':
-          return handleGbpReviewSync();
-        case 'plan-lapse':
-          return handlePlanLapse();
-        case 'ai-spend-alert':
-          return handleAiSpendAlert();
-        case 'quota-reservation-sweep':
-          return handleQuotaReservationSweep();
-        case 'ai-custom-design-sweep':
-          return handleAiCustomDesignSweep();
-        case 'staged-upload-sweep':
-          return handleStagedUploadSweep();
-        case 'customer-new-arrivals-push':
-          return handleNewArrivalsPush();
-        case 'instagram-reel-finish':
-          return handleInstagramReelFinish(job.data as ReelFinishJobData);
-        default:
-          throw new Error(`[jobs] unknown maintenance job: ${job.name}`);
+  const runMaintenanceJob = async (job: Job) => {
+    switch (job.name) {
+      case 'backfill-missing-ai-fields':
+        return handleBackfillMissingAiFields();
+      case 'purge-soft-deleted': {
+        const result = await handlePurgeSoftDeleted();
+        await pruneCustomerInteractions();
+        return result;
       }
-    },
-    { connection: redis, concurrency: 1 },
-  );
+      case 'referral-qualify':
+        return handleReferralQualify();
+      case 'referral-accrue':
+        return handleReferralAccrue();
+      case 'referral-payout':
+        return handleReferralPayout('cron');
+      case 'engagement-aggregate':
+        return handleEngagementAggregate();
+      case 'backup-database': {
+        const data = (job.data ?? {}) as { type?: 'daily' | 'weekly' | 'manual' };
+        return handleBackupDatabase(data.type ?? 'daily');
+      }
+      case 'compress-r2-images': {
+        const data = (job.data ?? {}) as CompressR2ImagesJobData;
+        return handleCompressR2Images(data);
+      }
+      case 'measure-r2-storage':
+        return handleMeasureR2Storage();
+      case 'catalog-daily-full-sync':
+        return handleDailyCatalogSync();
+      case 'generate-ken-burns-video': {
+        const data = job.data as KenBurnsVideoJobData;
+        return handleGenerateKenBurnsVideo(data);
+      }
+      case 'embedding-backfill':
+        return handleEmbeddingBackfill();
+      case 'color-family-backfill':
+        return handleColorFamilyBackfill();
+      case 'generate-gst-invoice': {
+        const data = job.data as GenerateGstInvoiceJobData;
+        return handleGenerateGstInvoice(data);
+      }
+      case 'backfill-gst-invoices':
+        return handleBackfillGstInvoices(addGenerateGstInvoiceJob);
+      case 'rewatermark-showcase-designs': {
+        const data = (job.data ?? {}) as RewatermarkShowcaseDesignsJobData;
+        return handleRewatermarkShowcaseDesigns(data);
+      }
+      case 'tryon-deletion-sweep':
+        return handleTryOnDeletionSweep();
+      case 'schedule-publish-tick':
+        return handleSchedulePublishTick();
+      case 'schedule-token-health':
+        return handleScheduleTokenHealth();
+      case 'gbp-review-sync':
+        return handleGbpReviewSync();
+      case 'plan-lapse':
+        return handlePlanLapse();
+      case 'ai-spend-alert':
+        return handleAiSpendAlert();
+      case 'quota-reservation-sweep':
+        return handleQuotaReservationSweep();
+      case 'ai-custom-design-sweep':
+        return handleAiCustomDesignSweep();
+      case 'staged-upload-sweep':
+        return handleStagedUploadSweep();
+      case 'customer-new-arrivals-push':
+        return handleNewArrivalsPush();
+      case 'instagram-reel-finish':
+        return handleInstagramReelFinish(job.data as ReelFinishJobData);
+      default:
+        throw new Error(`[jobs] unknown maintenance job: ${job.name}`);
+    }
+  };
+  // RC-224: two concurrency-1 lanes, one processor. Either worker runs any job name, so jobs
+  // already waiting on the old lane after a deploy still run.
+  const maintenanceWorker = new Worker(QUEUES.MAINTENANCE, runMaintenanceJob, {
+    connection: redis,
+    concurrency: 1,
+  });
+  const maintenanceHeavyWorker = new Worker(QUEUES.MAINTENANCE_HEAVY, runMaintenanceJob, {
+    connection: redis,
+    concurrency: 1,
+  });
 
   // Every cron below goes through addCron so the prune at the end of this function can tell a
   // changed pattern from a repeatable it does not own (T1.4 F4).
-  const registeredCrons = new Set<string>();
+  const lightCrons = new Set<string>();
+  const heavyCrons = new Set<string>();
   const addCron = (name: string, data: object, opts: NonNullable<Parameters<Queue['add']>[2]>) => {
-    registeredCrons.add(`${name}|${opts.repeat?.pattern}`);
-    return getMaintenanceQueue().add(name, data, opts);
+    const heavy = HEAVY_MAINTENANCE_JOBS.has(name);
+    (heavy ? heavyCrons : lightCrons).add(`${name}|${opts.repeat?.pattern}`);
+    return (heavy ? getMaintenanceHeavyQueue() : getMaintenanceQueue()).add(name, data, opts);
   };
 
   // Purge soft-deleted records daily at 1:30 AM UTC
@@ -654,7 +678,13 @@ export async function startWorkers(): Promise<void> {
     },
   );
 
-  await pruneStaleRepeatables(getMaintenanceQueue(), registeredCrons);
+  await pruneStaleRepeatables(getMaintenanceHeavyQueue(), heavyCrons);
+  // A heavy name with an empty pattern is "known here, no pattern owned", so the repeatables it
+  // left on the light queue before RC-224 are removed instead of firing twice.
+  await pruneStaleRepeatables(
+    getMaintenanceQueue(),
+    new Set([...lightCrons, ...[...HEAVY_MAINTENANCE_JOBS].map((n) => `${n}|`)]),
+  );
 
   taggingWorker.on('failed', (job, err) => {
     console.error(`[jobs] tag-product failed ${job?.id}:`, err.message);
@@ -738,7 +768,7 @@ export async function startWorkers(): Promise<void> {
     reportJobFailure('catalog-sync', job, err);
   });
 
-  maintenanceWorker.on('failed', (job, err) => {
+  const onMaintenanceFailed = (job: Job | undefined, err: Error) => {
     console.error(`[jobs] maintenance (${job?.name}) failed ${job?.id}:`, err.message);
     // F-034 T2b: out of checks — the Reel never went out, so the row says FAILED.
     if (job?.name === 'instagram-reel-finish' && job.attemptsMade >= (job.opts.attempts ?? 1)) {
@@ -747,5 +777,7 @@ export async function startWorkers(): Promise<void> {
       );
     }
     reportJobFailure('maintenance', job, err);
-  });
+  };
+  maintenanceWorker.on('failed', onMaintenanceFailed);
+  maintenanceHeavyWorker.on('failed', onMaintenanceFailed);
 }

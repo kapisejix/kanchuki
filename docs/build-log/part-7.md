@@ -1241,3 +1241,11 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Branch / PR | `fix/ai-fetch-timeouts` → main, PR pending, not merged, not deployed. |
 | Change | `ssrfSafeFetch`: one `AbortSignal.timeout` per call covers redirects + body read (default 60 s, `timeoutMs` param, caller signal wins). Gemini provider fetch: `AbortSignal.timeout(SDK_TIMEOUT_MS)`. fal-video clip download 120 s. |
 | Tests | ai +3 (red first), fal-video-billing pin updated. |
+### 2026-11-29 — Maintenance batch: compress exclusions, key rotation, heavy queue (bug hunt #24/#27/#29, RC-222/223/224)
+
+| Item | Detail |
+|---|---|
+| Branch / PR | `fix/maintenance-batch` → main, PR pending, not merged, not deployed. |
+| Change | Shared `isCompressExcluded` (posters + `-original` photos) for cron and script; `clientForKey` rebuilds Claude/OpenAI/embedder clients on key change, R2 credentials expire after 30 s; heavy maintenance jobs on `kanchuki-maintenance-heavy` with their own worker. |
+| Tests | API compress +2 keys, heavy-queue source pins (5); ai providers +2, embedder +1, r2-credentials +1 (red first). |
+| Follow-up | Admin backup/data S3 clients read env, not vault. Owner: nothing to configure; first boot prunes moved repeatables. |

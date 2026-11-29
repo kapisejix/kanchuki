@@ -449,3 +449,32 @@ describe('provider SDK clients are bounded (RC-079)', () => {
     }
   });
 });
+
+describe('key rotation (RC-223)', () => {
+  it('rebuilds the Claude and OpenAI clients when the stored key changes', async () => {
+    mockClaudeCreate.mockResolvedValue(claudeToolUse({ category: 'Kurti' }));
+    await runVisionExtract(extractReq);
+    secretState.keys.set('ANTHROPIC_API_KEY', 'sk-ant-rotated');
+    await runVisionExtract(extractReq);
+    expect(clientOptions.at(-1)).toMatchObject({ apiKey: 'sk-ant-rotated' });
+
+    __resetProviderHealth();
+    mockClaudeCreate.mockRejectedValue(apiError(429, 'rate limit'));
+    mockOpenAICreate.mockResolvedValue({
+      choices: [{ message: { content: '{"category":"Kurti"}' } }],
+    });
+    await runVisionExtract(extractReq);
+    secretState.keys.set('OPENAI_API_KEY', 'sk-openai-rotated');
+    __resetProviderHealth();
+    await runVisionExtract(extractReq);
+    expect(clientOptions.at(-1)).toMatchObject({ apiKey: 'sk-openai-rotated' });
+  });
+
+  it('reuses the client while the key is unchanged', async () => {
+    mockClaudeCreate.mockResolvedValue(claudeToolUse({ category: 'Kurti' }));
+    await runVisionExtract(extractReq);
+    const built = clientOptions.length;
+    await runVisionExtract(extractReq);
+    expect(clientOptions.length).toBe(built);
+  });
+});
