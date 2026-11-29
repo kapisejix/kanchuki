@@ -1234,3 +1234,10 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Tests | `tryon.test.ts` +1. |
 | Migrations | None. |
 | Local runs | api tsc clean; Biome 3 files clean; API full suite 264 files / 3636 tests passed (12 skipped). |
+### 2026-11-29 — AI fetch deadlines (bug hunt #25/#26, RC-219)
+
+| Item | Detail |
+|---|---|
+| Branch / PR | `fix/ai-fetch-timeouts` → main, PR pending, not merged, not deployed. |
+| Change | `ssrfSafeFetch`: one `AbortSignal.timeout` per call covers redirects + body read (default 60 s, `timeoutMs` param, caller signal wins). Gemini provider fetch: `AbortSignal.timeout(SDK_TIMEOUT_MS)`. fal-video clip download 120 s. |
+| Tests | ai +3 (red first), fal-video-billing pin updated. |
