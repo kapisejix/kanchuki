@@ -1120,3 +1120,11 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Migrations | None. |
 | Local runs | API tsc 0; plugins + auth route tests 12 files / 170 passed; full API vitest see PR; Biome clean on touched files. |
 | Not done | Multi-shop staff edge in refresh (see RC-210 limits). |
+### 2026-11-29 — Auth login race + staff relink (bug hunt #37/#38, RC-225/226)
+
+| Item | Detail |
+|---|---|
+| Branch / PR | `fix/auth-login-races` → main, PR pending, not merged, not deployed. |
+| Change | `withPhoneSessionLock` serializes the Supabase session mint per phone (fails open); staff login relinks a stale `auth_user_id`, prefers the already-linked row, frees the unique id from other rows. |
+| Tests | API lib +3, auth route +3 (red first); `staff.updateMany` added to 4 auth test mocks. |
+| Follow-up | Invite join path 1b multi-shop P2002 edge. |

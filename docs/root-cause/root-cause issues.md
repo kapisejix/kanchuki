@@ -19,6 +19,22 @@
 - **Root cause:** 099 and 119 (and the tables added around them) left RLS out on purpose, because zero-policy RLS broke the pooled Prisma read path; RLS was later switched on by hand in the live project. 136 then added the `backend_roles_full_access` policy on exactly these tables, which removed that reason, but nobody added the ENABLE to a migration. `try_on_jobs` lost RLS a different way: enabled in 003/010, dropped in 082, recreated in 119 without it. The RC-030 test only read the literal `ALTER TABLE x ENABLE …` form and "enabled anywhere in history", so it saw neither gap.
 - **Fix:** migration `173_rls_migrations_catchup` enables RLS on the 38 tables in one idempotent DO loop (ENABLE is a no-op when on; a missing table raises a WARNING). No policies (136 has them), no FORCE. The owner applies it; on prod, which is already live, it is marked with `prisma migrate resolve --applied`.
 - **Proof:** `apps/api/src/lib/rls-migrations.test.ts`: for every table created by a migration, the last ENABLE (literal or FOREACH/`EXECUTE format` loop) must be at or after its last CREATE TABLE. Red before 173 (exactly the 38), green after. `purge-rls-policy.test.ts` now reads loop-form enables and counts later `backend_roles_full_access` policies (136 and the per-feature migrations); its new pin fails without 173. **Limits:** static parse only; live state not re-checked this session (Supabase MCP unreachable); migration not run anywhere.
+## RC-226 — Staff never relinked after a Supabase user was recreated
+
+- **Component:** `apps/api/src/routes/auth.ts` (staff login detection).
+- **Symptom:** found in the 2026-11-28 bug hunt (#38). If a staff member's Supabase auth user is deleted and recreated, OTP login still succeeds, but `staff.auth_user_id` keeps the old id; `plugins/auth.ts` resolves staff by `auth_user_id = sub`, so every call returns 403 RETAILER_NOT_FOUND, permanently.
+- **Root cause:** the staff branch linked `auth_user_id` only when it was null; the retailer branch already relinked on mismatch.
+- **Fix:** relink when `auth_user_id !== user.id`. Lookup prefers the staff row already linked to this user (a phone can be staff at two shops: `@@unique([retailer_id, phone])`), then falls back to the phone match. Because `auth_user_id` is `@unique`, the same transaction clears the user from any other row first. Pending invites are consumed only on the first link (null → id), as before.
+- **Proof:** `auth-msg91.test.ts` +2 (stale id relinked + other holder freed; already-linked row preferred, no write), red first. 4 auth test mocks gained `staff.updateMany`. **Limits:** invite join path (1b) still sets `auth_user_id` without freeing another row, so a multi-shop invite can still P2002; multi-shop staff stays one-login-one-shop.
+
+## RC-225 — Concurrent OTP verifies overwrote each other's session password
+
+- **Component:** `apps/api/src/lib/msg91-otp.ts`, `apps/api/src/routes/auth.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#37). Widget auto-verify and a Verify tap both reach `/otp/verify` for the same phone; one returns OTP_VERIFY_FAILED 500.
+- **Root cause:** `ensureSupabaseSession` mints a session by setting a new random password on the Supabase user, then `signInWithPassword` with it. Two concurrent mints interleave: B's `updateUserById` lands between A's update and A's sign-in, so A signs in with a stale password.
+- **Fix:** `withPhoneSessionLock(phone, fn)`: per-phone Redis lock on the OTP client (short-fail), `SET NX EX 10`, polls every 100 ms up to 5 s, releases only its own token. Fails open (Redis down / wait timeout → runs anyway). The single caller wraps `ensureSupabaseSession`.
+- **Proof:** `msg91-otp.test.ts` +3 (second mint waits for the first, other phone not blocked, released on throw), `auth-msg91.test.ts` +1 (sign-in runs inside the lock), red first. **Limits:** release is get+del, not atomic (holder past 10 s TTL could free the next lock; noted in code).
+
 ## RC-211 — Catalog-delegate token outlived a deactivated agent or a suspended/deleted shop
 
 - **Component:** `apps/api/src/plugins/auth.ts` (global preHandler, F-020 catalog-upload delegate branch).
