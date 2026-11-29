@@ -1075,3 +1075,13 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Migrations | 173, **draft — not run anywhere.** Owner applies; prod already live → `prisma migrate resolve --applied 173_rls_migrations_catchup`. |
 | Local runs | api tsc clean; Biome 2 files clean; API full suite 264 files passed / 3 skipped, 3635 tests passed / 12 skipped. |
 | Not done | Live state not re-checked (Supabase MCP unreachable this session). |
+
+## 2026-11-29 — RC-238: add-on failed page copy (bug hunt #48)
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt 2026-11-28 #48 (owner approved). `status=failed` showed "may already be credited". |
+| Fix | `apps/web/src/app/billing/addon-success/page.tsx`: `isFailed` branch with failed copy + own support mailto. Branch `fix/addon-success-failed-copy`. |
+| Tests | New `addon-success/__tests__/page.test.tsx` (3). |
+| Migrations | None. |
+| Local runs | web tsc clean, eslint clean on the page, Biome clean; web full suite 94 files / 912 tests. |

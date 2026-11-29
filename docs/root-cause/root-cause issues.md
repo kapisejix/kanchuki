@@ -12,6 +12,14 @@
 
 > **Split 2026-09-26:** this file grew past the 150k-char doc limit. RC-030 and older now live in [`root-cause issues (part 2, RC-030 and older).md`](./root-cause%20issues%20%28part%202%2C%20RC-030%20and%20older%29.md). Same tracker, same rules (see `README.md`) — split only, no content changed or dropped.
 
+## RC-238 — A failed add-on payment told the retailer it "may already be credited"
+
+- **Component:** `apps/web/src/app/billing/addon-success/page.tsx`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#48). After a definitively failed add-on payment the page said "We couldn't confirm your purchase status. Your account may already be credited", so the retailer could believe the pack was bought.
+- **Root cause:** the API callback (`billing-addons.ts`) redirects with `success`, `failed`, `error` or `unknown`, but the page only checked `status === 'success'`; every other value got the "not sure" copy.
+- **Fix:** an `isFailed` branch: badge "Payment Failed", heading "Purchase Failed", body "did not go through, and nothing was credited. If money left your account, please contact support", details "Not credited", and a support mailto that asks to check the charge. The copy does not promise no charge, because `failed` also covers a wrong-amount payment that Razorpay captured.
+- **Proof:** new `addon-success/__tests__/page.test.tsx`: `failed` shows the failed copy and never "may already be credited" (red before); `error` and `success` unchanged.
+
 ## RC-231 — 38 tables had RLS on the live DB only, not in any migration
 
 - **Component:** `packages/db/prisma/migrations`.
