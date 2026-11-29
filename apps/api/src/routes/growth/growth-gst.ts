@@ -14,6 +14,7 @@ import {
   byDateDesc,
   mergeSums,
 } from '../../lib/addon-gst-report.js';
+import { istParts, istRange } from '../../lib/ist.js';
 import { queryBool } from '../../lib/query-bool.js';
 
 export const growthGstRoutes: FastifyPluginAsync = async (server) => {
@@ -35,15 +36,7 @@ export const growthGstRoutes: FastifyPluginAsync = async (server) => {
     };
 
     if (q.success) {
-      if (q.data.month && q.data.year) {
-        const start = new Date(q.data.year, q.data.month - 1, 1);
-        const end = new Date(q.data.year, q.data.month, 1);
-        where.created_at = { gte: start, lt: end };
-      } else if (q.data.year) {
-        const start = new Date(q.data.year, 0, 1);
-        const end = new Date(q.data.year + 1, 0, 1);
-        where.created_at = { gte: start, lt: end };
-      }
+      if (q.data.year) where.created_at = istRange(q.data.year, q.data.month);
     }
 
     // Add-on pack invoices live on quota_addon_purchases; same retailer, paid-date window.
@@ -94,9 +87,8 @@ export const growthGstRoutes: FastifyPluginAsync = async (server) => {
       .safeParse(request.query);
     if (!q.success) throw q.error;
 
-    const year = q.success && q.data.year ? q.data.year : new Date().getFullYear();
-    const startOfYear = new Date(year, 0, 1);
-    const endOfYear = new Date(year + 1, 0, 1);
+    const year = q.success && q.data.year ? q.data.year : istParts(new Date()).year;
+    const { gte: startOfYear, lt: endOfYear } = istRange(year);
 
     const where: Record<string, unknown> = {
       retailer_id: retailerId,
@@ -140,7 +132,7 @@ export const growthGstRoutes: FastifyPluginAsync = async (server) => {
     }
 
     for (const row of monthlyData) {
-      const m = new Date(row.created_at).getMonth();
+      const m = istParts(new Date(row.created_at)).month;
       const entry = months[m];
       if (entry) {
         entry.taxable += (row._sum?.amount_excluding_gst ?? 0) as number;
@@ -192,15 +184,7 @@ export const growthGstRoutes: FastifyPluginAsync = async (server) => {
       if (q.data.invoiced !== undefined) {
         where.gst_invoice_number = q.data.invoiced ? { not: null } : null;
       }
-      if (q.data.month && q.data.year) {
-        const start = new Date(q.data.year, q.data.month - 1, 1);
-        const end = new Date(q.data.year, q.data.month, 1);
-        where.created_at = { gte: start, lt: end };
-      } else if (q.data.year) {
-        const start = new Date(q.data.year, 0, 1);
-        const end = new Date(q.data.year + 1, 0, 1);
-        where.created_at = { gte: start, lt: end };
-      }
+      if (q.data.year) where.created_at = istRange(q.data.year, q.data.month);
     }
 
     const page = q.success && q.data.page ? q.data.page : 1;
