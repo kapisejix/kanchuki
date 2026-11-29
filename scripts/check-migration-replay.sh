@@ -19,7 +19,6 @@ esac
 # "migration::error text it must fail with". A pinned migration failing any other way is a new bug.
 KNOWN=(
   '009_revocation_token::column "revocation_token" of relation "training_photo_consents" already exists'
-  '015_public_write_rls_hardening::schema "extensions" does not exist'
 )
 hits=0
 prisma() { pnpm --filter @kanchuki/db exec prisma "$@"; }
@@ -29,6 +28,10 @@ stub=$(mktemp)
 trap 'rm -f "$stub"' EXIT
 cat > "$stub" <<'SQL'
 CREATE SCHEMA IF NOT EXISTS auth;
+-- Supabase keeps extensions (pgvector) in schema `extensions`, on the default search_path.
+-- 015 moves vector there and 172 grants USAGE on it.
+CREATE SCHEMA IF NOT EXISTS extensions;
+ALTER ROLE CURRENT_USER SET search_path = "$user", public, extensions;
 CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS 'SELECT NULL::uuid';
 DO $$
 DECLARE r text;

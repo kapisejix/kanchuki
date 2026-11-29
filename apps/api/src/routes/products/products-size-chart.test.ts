@@ -151,3 +151,33 @@ describe('size_chart on update', () => {
     expect(m.productUpdate).not.toHaveBeenCalled();
   });
 });
+
+// RC-229: PUT metadata is merged onto the stored object, so a client patch never wipes
+// metadata.translations (growth-translate) or the dummy flags.
+describe('metadata on update', () => {
+  it('shallow-merges sent keys onto the existing metadata', async () => {
+    m.productFindFirst.mockResolvedValue({
+      id: 'p1',
+      retailer_id: RETAILER_ID,
+      audience: null,
+      metadata: { translations: { hi: { name: 'x' } }, dummy: true },
+    });
+    const res = await call('PUT', { metadata: { note: 'y', dummy: false } });
+    expect(res.statusCode).toBe(200);
+    expect(updatedData().metadata).toEqual({
+      translations: { hi: { name: 'x' } },
+      dummy: false,
+      note: 'y',
+    });
+  });
+
+  it('stores sent metadata as-is when none existed', async () => {
+    await call('PUT', { metadata: { note: 'y' } });
+    expect(updatedData().metadata).toEqual({ note: 'y' });
+  });
+
+  it('leaves metadata alone when not sent', async () => {
+    await call('PUT', { name: 'n' });
+    expect(updatedData().metadata).toBeUndefined();
+  });
+});

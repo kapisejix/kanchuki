@@ -1,5 +1,6 @@
 import { compressImageToTarget, downloadBuffer, listObjects, uploadBuffer } from '@kanchuki/ai';
 import { prisma } from '@kanchuki/db';
+import { COMPRESS_EXCLUDE_SUBSTRINGS, isCompressExcluded } from '@kanchuki/shared';
 
 /**
  * Daily R2 image compression pass (maintenance cron).
@@ -12,9 +13,8 @@ import { prisma } from '@kanchuki/db';
  * full-size — this job catches them within 24h.
  *
  * Behavior:
- *  - Lists the whole bucket, skips non-images and the same exclusions as the
- *    script (measurements/ for AI accuracy, /kyc/ for document legibility,
- *    backups/ and catalog-pdf which aren't display images).
+ *  - Lists the whole bucket, skips non-images and `isCompressExcluded` keys
+ *    (@kanchuki/shared — shared with the script).
  *  - Objects already ≤80KB are skipped WITHOUT downloading (cheap daily run).
  *  - Larger images are downloaded, compressed quality-first via
  *    `compressImageToTarget` (packages/ai), and overwritten IN PLACE when the
@@ -36,14 +36,6 @@ import { prisma } from '@kanchuki/db';
 // breaks strict decoders — the same rule the mobile client-side compressor
 // follows. PNG/WebP sources are treated as skipped (counted, not compressed).
 const IMAGE_EXTS = ['.jpg', '.jpeg'];
-// uploads/pending/: unverified staged uploads, promoted or expired by lifecycle.
-const EXCLUDE_SUBSTRINGS = [
-  'measurements/',
-  '/kyc/',
-  'backups/',
-  'catalog-pdf',
-  'uploads/pending/',
-];
 const CONCURRENCY = 2; // sharp decode buffers — bounded RSS on the 2GB container
 const MAX_BYTES = 80 * 1024; // must match compressImageToTarget's default budget
 
@@ -70,10 +62,6 @@ export interface CompressR2Result {
 function isImageKey(key: string): boolean {
   const lower = key.toLowerCase();
   return IMAGE_EXTS.some((ext) => lower.endsWith(ext));
-}
-
-function isExcluded(key: string): boolean {
-  return EXCLUDE_SUBSTRINGS.some((s) => key.includes(s));
 }
 
 /**
@@ -118,7 +106,7 @@ export async function handleCompressR2Images(options?: {
   let cursor = 0;
 
   const processObject = async (key: string, size: number): Promise<void> => {
-    if (!isImageKey(key) || isExcluded(key)) {
+    if (!isImageKey(key) || isCompressExcluded(key)) {
       outcomes.push({ key, before: size, after: size, kind: 'skipped' });
       return;
     }
@@ -177,7 +165,7 @@ export async function handleCompressR2Images(options?: {
           triggered_by: options?.triggered_by ?? 'schedule',
           duration_seconds: (Date.now() - start) / 1000,
           max_bytes: MAX_BYTES,
-          exclusions: EXCLUDE_SUBSTRINGS,
+          exclusions: [...COMPRESS_EXCLUDE_SUBSTRINGS, '*-original.*'],
         },
       },
     });
