@@ -1075,3 +1075,14 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Migrations | 173, **draft — not run anywhere.** Owner applies; prod already live → `prisma migrate resolve --applied 173_rls_migrations_catchup`. |
 | Local runs | api tsc clean; Biome 2 files clean; API full suite 264 files passed / 3 skipped, 3635 tests passed / 12 skipped. |
 | Not done | Live state not re-checked (Supabase MCP unreachable this session). |
+
+## 2026-11-29 — RC-233 to RC-236: shared search/price/kids helpers (bug hunt #40-#43)
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt 2026-11-28 P2 #40-#43 (owner approved). |
+| Fix | `KIDS_WORDS_RE` whole-word kids match (audienceForText, isKidsProduct) + "baby pink/blue" exclusion in demographicForCategory (RC-233); budget regex `₹`/`rs` + ₹100 floor for bare ranges (RC-234); single-pass Hindi→English normalise (RC-235); formatPriceRange one-side fallback (RC-236). Branch `fix/shared-search-price-utils`. |
+| Tests | 11 new cases in `utils.test.ts`, `my-style-kids.test.ts`, `product-audience.test.ts`. |
+| Migrations | None. |
+| Local runs | shared tsc clean, 21 files / 335 tests; api tsc clean, 264 files / 3635 tests passed (12 skipped); web 93 files / 909 tests; Biome clean. |
+| Not done | Prisma audience-NULL keyword fallback still `contains`; stored `products.audience` not re-classified. |

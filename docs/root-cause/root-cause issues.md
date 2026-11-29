@@ -12,6 +12,14 @@
 
 > **Split 2026-09-26:** this file grew past the 150k-char doc limit. RC-030 and older now live in [`root-cause issues (part 2, RC-030 and older).md`](./root-cause%20issues%20%28part%202%2C%20RC-030%20and%20older%29.md). Same tracker, same rules (see `README.md`) — split only, no content changed or dropped.
 
+## RC-233 to RC-236 — Shared search/price/kids text helpers (bug hunt P2 #40-#43)
+
+- **Component:** `packages/shared/src/utils/index.ts`, `my-style-look.ts`, `product-audience.ts`, `constants/index.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt. #40: "Baby Pink Anarkali" filed as kids (model shoot blocked, kids size chart), "Boyfriend fit" as kids. #41: "kurta for 5-6 year girl" searched with a ₹5–₹6 budget (0 results); "under rs 2500" ignored. #42: "pooja" searched as "festive occasion pooja", "office wear" as "office wear wear". #43: a product with only a max price showed "— – ₹699/-".
+- **Root cause:** RC-233 substring `includes` over KIDS_KEYWORDS (and a bare `baby`) with no word boundary or colour exception. RC-234 `[₹rs]?` is a one-character class, and any `N-M` was taken as rupees. RC-235 a loop of `replace` calls, each running over the previous output. RC-236 only `!max` fell back to a single price; `!min` went to `formatPrice(null)` = "—".
+- **Fix:** RC-233 one exported `KIDS_WORDS_RE` (whole words, plurals, `baby` not followed by pink/blue) used by `isKidsProduct` and `audienceForText`; same exclusion in `demographicForCategory`. RC-234 currency `(?:₹|\brs\.?)`; a range without currency only counts when both ends ≥ ₹100. RC-235 one alternation regex + lookup callback. RC-236 `formatPrice(min || max)` when either side is missing.
+- **Proof:** `utils.test.ts`, `my-style-kids.test.ts`, `product-audience.test.ts`: 11 new cases, all red before, green after; existing cases unchanged. **Limits:** the Prisma keyword fallback (`apps/api/src/lib/my-style-candidates.ts`, audience-NULL rows only) still uses `contains`; existing `products.audience` values set by the old guess are not re-classified; the ₹100 floor is a heuristic (a bare "50-99" budget is lost).
+
 ## RC-231 — 38 tables had RLS on the live DB only, not in any migration
 
 - **Component:** `packages/db/prisma/migrations`.
