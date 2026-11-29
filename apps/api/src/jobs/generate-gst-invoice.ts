@@ -109,8 +109,8 @@ export async function handleGenerateGstInvoice(data: GenerateGstInvoiceJobData):
   // Idempotent — already generated
   if (payment.invoice_generated_at) return;
 
-  // Need GST columns to be populated
-  if (!payment.gst_invoice_number || !payment.amount_excluding_gst) {
+  // Need GST columns to be populated. RC-232: `== null`, not falsy — a ₹0 base is a real value.
+  if (!payment.gst_invoice_number || payment.amount_excluding_gst == null) {
     throw new Error(`[gst-invoice] Payment ${data.payment_id} missing GST columns`);
   }
 
@@ -156,7 +156,7 @@ async function generateAddonInvoice(purchaseId: string): Promise<void> {
   const purchase = await prisma.quotaAddonPurchase.findUnique({ where: { id: purchaseId } });
   if (!purchase) throw new Error(`[gst-invoice] Add-on purchase ${purchaseId} not found`);
   if (purchase.invoice_generated_at) return;
-  if (!purchase.gst_invoice_number || !purchase.amount_excluding_gst) {
+  if (!purchase.gst_invoice_number || purchase.amount_excluding_gst == null) {
     throw new Error(`[gst-invoice] Add-on purchase ${purchaseId} missing GST columns`);
   }
 

@@ -1158,3 +1158,12 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Migrations | None. |
 | Overlap | PR #384 (GST IST) edits the date-range blocks in the same two files; this diff only adds lines after `safeParse` and changes the year cap, checked with a trial merge. |
 | Not done | Mobile GST year arrows unbounded (SDK-58 base). Not device/browser tested. |
+## 2026-11-29 — RC-232: ₹0 GST base invoiced (bug hunt #46)
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt 2026-11-28 #46 (owner approved). Falsy check on `amount_excluding_gst` → ₹0 payment never invoiced, backfill re-queued it forever. |
+| Fix | `generate-gst-invoice.ts`: `== null` instead of `!` in the subscription and add-on checks. Branch `fix/gst-invoice-zero-base`. |
+| Tests | `generate-gst-invoice.test.ts` +3 (₹0 add-on, ₹0 subscription, null base throws). |
+| Migrations | None. |
+| Local runs | api tsc clean; Biome 2 files clean; API full suite 264 files passed / 3 skipped, 3638 tests passed / 12 skipped. |
