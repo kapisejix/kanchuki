@@ -12,6 +12,14 @@
 
 > **Split 2026-09-26:** this file grew past the 150k-char doc limit. RC-030 and older now live in [`root-cause issues (part 2, RC-030 and older).md`](./root-cause%20issues%20%28part%202%2C%20RC-030%20and%20older%29.md). Same tracker, same rules (see `README.md`) — split only, no content changed or dropped.
 
+## RC-203 — Logout left the support/catalog delegate session behind
+
+- **Component:** `apps/mobile/src/lib/auth-context.tsx` (`authed:false` handler), `apps/mobile/src/lib/catalog-delegate.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#31). A team member's support grant expires → logout → the next retailer logs in on the same phone: the support banner still shows, push registration is skipped, and tapping Exit writes the old team JWT over the retailer's token.
+- **Root cause:** the delegate swap stores `team_auth_token_backup` and `catalog_delegate_info`, but `AUTH_KEYS` did not list them, so no logout path deleted them. The banner and root layout only re-read delegate state on `onDelegateChange`, which logout never fired.
+- **Fix:** new `clearDelegateState()` in `catalog-delegate.ts` deletes both keys and notifies listeners, without restoring the backup token (unlike `exitCatalogSession`). The `authed:false` handler calls it, so button logout, 401 refresh failure and team 401 are all covered.
+- **Proof:** `auth-context.test.tsx` case "authed:false also drops the catalog/support delegate keys and notifies listeners (RC-203)" (red on old code). **Limits:** mocked storage; not device-tested.
+
 ## RC-185 — My Style hid a saved palette whenever the feed failed
 
 - **Component:** `apps/web/src/app/(shopper)/my-style/page.tsx`, `apps/api/src/routes/public/public-my-style.ts`.

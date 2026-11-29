@@ -84,6 +84,14 @@ export async function exitCatalogSession(): Promise<void> {
   notify();
 }
 
+// RC-203: logout must drop the delegate session WITHOUT restoring the backup token
+// (exitCatalogSession would write the old team JWT back), and tell the banner +
+// root layout so they stop showing a support session for the next user.
+export async function clearDelegateState(): Promise<void> {
+  await Promise.all([deleteItem(BACKUP_KEY), deleteItem(INFO_KEY)]);
+  notify();
+}
+
 export async function getCatalogDelegateInfo(): Promise<CatalogDelegateInfo | null> {
   const raw = await getItem(INFO_KEY);
   if (!raw) return null;
