@@ -12,6 +12,14 @@
 
 > **Split 2026-09-26:** this file grew past the 150k-char doc limit. RC-030 and older now live in [`root-cause issues (part 2, RC-030 and older).md`](./root-cause%20issues%20%28part%202%2C%20RC-030%20and%20older%29.md). Same tracker, same rules (see `README.md`) — split only, no content changed or dropped.
 
+## RC-212 — "Inactive N days" campaign filter matched everyone
+
+- **Component:** `apps/api/src/routes/growth/growth-helpers.ts` (`buildAudienceWhere`), `growth-campaigns/growth-campaigns-helpers.ts` (`resolveAudienceCustomerIds`), `growth-campaigns/growth-campaigns-reactivation.ts` (`POST /growth/reactivation-suggestions`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#14). An "inactive 60 days" campaign or a reactivation suggestion went to every consented customer, including people added the day before, so they got "we miss you".
+- **Root cause:** both paths computed a cutoff (`_cutoff`) and never used it. They used to subtract customers with a recent `CustomerInteraction`; that table was dropped in the 2026-08-31 teardown and the code was left with `active = []`. No other activity signal is recorded: `Customer.last_visit_at` is never written and `ProductSale` has no customer link.
+- **Fix (owner chose the fallback):** new `inactiveSinceWhere(days)` = `last_visit_at < cutoff OR (last_visit_at IS NULL AND created_at < cutoff)`. `buildAudienceWhere` adds it when `inactive_days` is set (so every audience caller gets it), and the reactivation query spreads it into its `where`. The dead post-filter code is gone; reactivation no longer loads names/phones it never returned.
+- **Proof:** `growth-audience-inactive.test.ts` (3) pins the where clause and cutoff for `buildAudienceWhere` and `resolveAudienceCustomerIds`; `growth-campaigns-reactivation.test.ts` +1 pins it for the route with `inactive_days: 30`. Both red on the old code. **Limits:** a customer added long ago who visits again still counts as inactive until something records visits (`last_visit_at`); needs a spec (sale linked to customer, or a "mark visit" action). Separate gap seen, not fixed: `never_purchased` is not in `buildAudienceWhere` either.
+
 ## RC-185 — My Style hid a saved palette whenever the feed failed
 
 - **Component:** `apps/web/src/app/(shopper)/my-style/page.tsx`, `apps/api/src/routes/public/public-my-style.ts`.

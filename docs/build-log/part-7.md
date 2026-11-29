@@ -1064,3 +1064,13 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Local runs | main `2142d7e9`: typecheck 9/9; mobile 68 files / 735 tests; shared 21 files / 320 tests; Biome 1 error = gitignored `apps/mobile/expo-env.d.ts`. |
 | Not done | 319 older products have no embeddings (no backfill job). Ledger: reconciled same day, see next row. |
 | Ledger | `_prisma_migrations` was missing 67 rows (049-081, 127, 139-172), all applied by hand. Read-only check: every table/column/enum/type live, or dropped on purpose later (festival_backgrounds + IncentiveTriggerType by 082, gmb_configured_at by 146, social_templates by 156). Owner ran `prisma migrate resolve --applied` per name over the session pooler (:5432, `PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK=1` after Supavisor left an orphaned advisory lock 72707369 that needed `pg_terminate_backend`). Result: 178 rows, 173 applied, `migrate status` up to date. Transaction pooler :6543 hangs migrate. |
+## 2026-11-29 — RC-212: "inactive N days" audience filter works again (fallback)
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt #14. Campaign `inactive_days` and reactivation suggestions computed a cutoff and discarded it, so everyone counted as inactive. No visit data is recorded anywhere. |
+| Fix | Owner picked the fallback: `inactiveSinceWhere(days)` in `growth-helpers.ts` (`last_visit_at < cutoff`, else `created_at < cutoff`), used by `buildAudienceWhere` and the reactivation query; dead `active = []` code removed. Branch `fix/inactive-days-filter` off main. |
+| Tests | New `growth-audience-inactive.test.ts` (3), `growth-campaigns-reactivation.test.ts` +1. Red on old code. Date-only fake timers (full fake timers stall Fastify inject). |
+| Migrations | None. |
+| Local runs | API tsc 0; growth tests 10 files / 52 passed; full API vitest see PR; Biome clean on growth dir. |
+| Not done | Nothing writes `last_visit_at` (needs a visit-tracking spec). `never_purchased` missing from `buildAudienceWhere` (separate gap). |
