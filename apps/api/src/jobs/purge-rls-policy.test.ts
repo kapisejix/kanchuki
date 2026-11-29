@@ -53,8 +53,19 @@ const RLS_ENABLED: Set<string> = (() => {
   const enabled = new Set<string>();
   const re =
     /ALTER TABLE (?:IF EXISTS )?["']?([a-z_][a-z0-9_]*)["']?\s+ENABLE ROW LEVEL SECURITY/gi;
+  // The loop form too: `FOREACH t IN ARRAY ARRAY['a', …]` driving
+  // `EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t)` (129, 133,
+  // 141, 166, 173). Reading only the literal form missed every table those
+  // migrations enable, so their purge sweeps were never checked (RC-231).
+  const loop = /format\(\s*'ALTER TABLE %I ENABLE ROW LEVEL SECURITY'/i;
   for (const { sql } of migrationSql()) {
     for (const m of sql.matchAll(re)) if (m[1]) enabled.add(m[1]);
+    if (!loop.test(sql)) continue;
+    for (const arr of sql.matchAll(/ARRAY\s*\[([^\]]*)\]/gi)) {
+      for (const m of (arr[1] ?? '').matchAll(/'([a-z_][a-z0-9_]*)'/g)) {
+        if (m[1]) enabled.add(m[1]);
+      }
+    }
   }
   return enabled;
 })();
@@ -146,8 +157,34 @@ const POLICY_DDL =
 
 const sorted = (s: Set<string>) => [...s].sort();
 
-/** Tables migration 111 must cover that it does not. */
-const missing = () => sorted(REQUIRES_POLICY).filter((t) => !DECLARED_TABLES.has(t));
+/**
+ * Tables that get the same `backend_roles_full_access` policy from a later
+ * migration: 136 for the tables RLS was enabled on outside the migrations (173
+ * then enables it in-repo), and the per-feature migrations that create a table
+ * with its policy. 111 is frozen once applied, so a table these cover is not
+ * missing from 111.
+ */
+const POLICY_ELSEWHERE: Set<string> = (() => {
+  const covered = new Set<string>();
+  for (const { name, sql } of migrationSql()) {
+    if (name.startsWith('111_') || !sql.includes('backend_roles_full_access')) continue;
+    for (const arr of sql.matchAll(/ARRAY\s*\[([^\]]*)\]/gi)) {
+      for (const m of (arr[1] ?? '').matchAll(/'([a-z_][a-z0-9_]*)'/g)) {
+        if (m[1]) covered.add(m[1]);
+      }
+    }
+    for (const m of sql.matchAll(
+      /CREATE POLICY\s+"?backend_roles_full_access"?\s+ON\s+"?([a-z_][a-z0-9_]*)"?/gi,
+    )) {
+      if (m[1]) covered.add(m[1]);
+    }
+  }
+  return covered;
+})();
+
+/** Tables that need a backend policy and get one from neither 111 nor later. */
+const missing = () =>
+  sorted(REQUIRES_POLICY).filter((t) => !DECLARED_TABLES.has(t) && !POLICY_ELSEWHERE.has(t));
 /** Tables migration 111 covers that no longer need it. */
 const stale = () => sorted(DECLARED_TABLES).filter((t) => !REQUIRES_POLICY.has(t));
 
@@ -178,6 +215,15 @@ describe('RC-030 — every RLS table the purge path touches has a backend policy
     expect(RLS_ENABLED.has('products')).toBe(true);
     expect(REQUIRES_POLICY.has('products')).toBe(true);
     expect(REQUIRES_POLICY.has('audit_logs')).toBe(true);
+  });
+
+  it('reads loop-form enables and later backend policies (RC-231)', () => {
+    // enabled only through 173's FOREACH loop, swept by the purge jobs, and
+    // policied by 136 rather than 111
+    expect(RLS_ENABLED.has('referral_payout_accounts')).toBe(true);
+    expect(REQUIRES_POLICY.has('referral_payout_accounts')).toBe(true);
+    expect(DECLARED_TABLES.has('referral_payout_accounts')).toBe(false);
+    expect(POLICY_ELSEWHERE.has('referral_payout_accounts')).toBe(true);
   });
 
   it('covers the four tables RC-030 reported', () => {

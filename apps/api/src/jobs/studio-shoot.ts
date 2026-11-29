@@ -97,7 +97,7 @@ export async function handleStudioShoot(data: StudioShootJobData): Promise<void>
   try {
     // Re-verify ownership at execution time (queue = trust boundary).
     const photo = await prisma.productPhoto.findFirst({
-      where: { id: photo_id, product_id, retailer_id },
+      where: { id: photo_id, product_id, retailer_id, product: { deleted_at: null } },
     });
     if (!photo) {
       await setStudioJobStatus(retailer_id, job_id, {
@@ -110,7 +110,7 @@ export async function handleStudioShoot(data: StudioShootJobData): Promise<void>
     }
 
     const product = await prisma.product.findFirst({
-      where: { id: product_id, retailer_id },
+      where: { id: product_id, retailer_id, deleted_at: null },
       select: {
         id: true,
         name: true,
@@ -121,6 +121,7 @@ export async function handleStudioShoot(data: StudioShootJobData): Promise<void>
         fabric_estimate: true,
         pattern: true,
         embellishments: true,
+        audience: true,
       },
     });
 
