@@ -737,11 +737,11 @@ export const authRoutes: FastifyPluginAsync = async (server) => {
     const [suspendedRetailer, suspendedStaff] = await Promise.all([
       prisma.retailer.findUnique({
         where: { auth_user_id: authUserId },
-        select: { is_suspended: true },
+        select: { is_suspended: true, deleted_at: true },
       }),
       prisma.staff.findFirst({
         where: { auth_user_id: authUserId, is_active: true },
-        select: { retailer: { select: { is_suspended: true } } },
+        select: { retailer: { select: { is_suspended: true, deleted_at: true } } },
       }),
     ]);
     if (suspendedRetailer?.is_suspended || suspendedStaff?.retailer.is_suspended) {
@@ -751,6 +751,12 @@ export const authRoutes: FastifyPluginAsync = async (server) => {
         'This account has been suspended. Please contact support for assistance.',
         403,
       );
+    }
+    // RC-210: a soft-deleted shop must not keep minting tokens until purge.
+    if (suspendedRetailer?.deleted_at || suspendedStaff?.retailer.deleted_at) {
+      await supabase.auth.admin.signOut(data.session.access_token).catch(() => undefined);
+      // 403 (not login's 409): the mobile client logs out on a refresh 403 (RC-202).
+      throw new AppError('ACCOUNT_DELETED', 'This account has been deleted.', 403);
     }
 
     return reply.status(200).send({
