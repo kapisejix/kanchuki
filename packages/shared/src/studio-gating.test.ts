@@ -68,3 +68,30 @@ describe('studio gating (option matrix §5)', () => {
     expect(studioStyleBlock('mi-01', productProfile({ name: 'Palazzo' }))).toBeTruthy();
   });
 });
+
+// RC-221 — productProfile never passed the retailer-set audience, so a GIRLS "Lehenga" read as
+// adult womenswear and got model shoots / person videos.
+describe('studio gating honours the product audience (RC-221)', () => {
+  it.each(['GIRLS', 'BOYS', 'KIDS_UNISEX'] as const)('%s blocks model styles', (audience) => {
+    const p = productProfile({ name: 'Silk Lehenga', category: 'Lehenga', audience });
+    expect(p.kids).toBe(true);
+    expect(p.modelAllowed).toBe(false);
+    expect(studioStyleBlock('MI-01', p, 'MODEL')).toMatch(/kids/);
+  });
+
+  it('GIRLS maps to kids_girl', () => {
+    expect(productProfile({ name: 'Silk Lehenga', audience: 'GIRLS' }).demographic).toBe(
+      'kids_girl',
+    );
+  });
+
+  it('a WOMEN audience beats a "teen girls" keyword in the name', () => {
+    const p = productProfile({ name: 'Teen Girls Gown', audience: 'WOMEN' });
+    expect(p.demographic).toBe('womens');
+    expect(p.modelAllowed).toBe(true);
+  });
+
+  it('no audience keeps the keyword guess', () => {
+    expect(productProfile({ name: 'Kids Girls Frock' }).kids).toBe(true);
+  });
+});

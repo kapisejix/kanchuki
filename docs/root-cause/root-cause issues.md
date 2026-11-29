@@ -12,6 +12,14 @@
 
 > **Split 2026-09-26:** this file grew past the 150k-char doc limit. RC-030 and older now live in [`root-cause issues (part 2, RC-030 and older).md`](./root-cause%20issues%20%28part%202%2C%20RC-030%20and%20older%29.md). Same tracker, same rules (see `README.md`) — split only, no content changed or dropped.
 
+## RC-221 — Kidswear got adult-model shoots and person videos
+
+- **Component:** `packages/shared/src/studio-gating.ts`, `apps/api/src/routes/products/products-studio.ts`, `apps/api/src/routes/products/products-video-ai.ts`, `apps/api/src/jobs/studio-shoot.ts`, `apps/api/src/lib/studio-shoot.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#23). A product the retailer (or the audience backfill) marked GIRLS/BOYS/KIDS_UNISEX but named without a kids keyword ("Silk Lehenga") was offered Model Only styles, passed the POST gate, got person video styles, and its prompt asked for "a graceful adult Indian woman fashion model". The reverse also held: audience=WOMEN with "teen girls" in the name read as a teen.
+- **Root cause:** `demographicForCategory(category, name, audience)` was built so the audience wins, but every caller passed two arguments. `StudioProductInput` had no `audience`, and none of the four product reads selected it.
+- **Fix:** `StudioProductInput.audience` → `productProfile` passes it; `audience: true` on the products-studio GET and POST selects, `PRODUCT_PROFILE_SELECT` (promo video) and the studio-shoot job select; `StudioProduct.audience` → `resolveDemographic`. No audience keeps the keyword guess.
+- **Proof:** `studio-gating.test.ts` +6 (GIRLS/BOYS/KIDS_UNISEX block model styles, GIRLS → kids_girl, WOMEN beats a keyword, no audience unchanged), `studio-shoot.test.ts` +4 (GIRLS product → child person clause; source pins on all four selects); all red on the old code except the no-audience control. **Limits:** mobile `ProductStudioModal.tsx:87` still filters MODEL style tags by the keyword guess (cosmetic: the server's `model_available` already forces the product tab); the admin bench passes an explicit demographic and is unchanged.
+
 ## RC-185 — My Style hid a saved palette whenever the feed failed
 
 - **Component:** `apps/web/src/app/(shopper)/my-style/page.tsx`, `apps/api/src/routes/public/public-my-style.ts`.
