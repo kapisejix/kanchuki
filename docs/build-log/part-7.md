@@ -1076,6 +1076,155 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Local runs | api tsc clean; Biome 2 files clean; API full suite 264 files passed / 3 skipped, 3635 tests passed / 12 skipped. |
 | Not done | Live state not re-checked (Supabase MCP unreachable this session). |
 
+## 2026-11-29 — CI main red: web lint + migration-replay `extensions` schema
+
+| Area | Change |
+|---|---|
+| Why | main CI red on two jobs. Web eslint: 1 error `react/no-unescaped-entities` at `MeasurementsCard.tsx:303`. Migration replay: CI log shows 000-171 replayed (073 applied fine); `172_app_role_extensions_search_path` failed `schema "extensions" does not exist` (3F000), so 173 never replayed. Same cause as the old 015 pin: the CI Postgres has no Supabase `extensions` schema. Not a migration bug, no RC. |
+| Fix | `MeasurementsCard.tsx`: `'` → `&apos;`. First CI run on the PR showed mobile lint also red on main (same rule, `SizeChartEditor.tsx:93`, 2 errors) → same `&apos;` fix. `scripts/check-migration-replay.sh` stub: `CREATE SCHEMA IF NOT EXISTS extensions` + Supabase default `search_path = "$user", public, extensions` for the CI role. 015 now replays for real (moves vector to `extensions`, like prod), so its KNOWN pin is removed; 009 pin stays. `ci.yml` migration-replay comment updated (only 009 pinned). Service image already `pgvector/pgvector:pg16`, unchanged. Branch `fix/ci-main-red`. |
+| Migrations | None edited, none run on any real DB. |
+| Local runs | `eslint apps/web/src`: 0 errors / 3 warnings. `eslint apps/mobile/src`: 0 errors. Replay on throwaway local `pgvector/pgvector:pg16` container: `replay OK`, 174 rows up to `173_rls_migrations_catchup`, vector in schema `extensions`, drift 83 lines (info). Container removed. |
+
+## 2026-11-29 — e2e-web: 17 stale customer specs (no RC)
+
+| Area | Change |
+|---|---|
+| Why | With lint + replay green (#411), e2e-web showed 17 red (run 46254207375), red since #359 while hidden behind the failing quality job. Traced: all stale specs, app correct, no RC. |
+| Fix | Spec files only. A: `customer-my-stores` + `customer-stores-directory` stub `GET /v1/auth/otp/widget-config` (all-null = unset, as `auth.ts`). B: `customer-my-stores` stubs `GET /v1/public/my-style/profile` (StylePassport, #368). C: `customer-my-style-analyze`: hub button "My colours" (#365); `/profile` stub from state (palette now read there); `passport/wishlist` stub (shortlist); ready poll carries `confidence: 'high'` (missing = low = drape test); result screen copy "Your colours are ready" + in-sheet "Shop my colours" (#366, was "Your palette is ready" / "See my picks"); 1x1 PNG → in-spec 256 px grey checkerboard PNG (zlib + crc32) that passes the #366 quality gate; uploads via the gallery input because Chrome has a live camera (`hasLiveCamera`), consent test drops `navigator.mediaDevices` to keep the `capture="user"` fallback check. D: `customer-my-style-measurements` rewritten to the "Your size" card (#369/#372): usual-size picker, inches, "Add my size", `/profile` source, + usual-size save test. Same intents: consent before form, validation blocks the API call, save carries `consent_version`, remove clears, failed save = plain copy. |
+| Open (owner) | The blur check also blocks garment photos in Find similar (`analyze.ts` pixelProblems runs for both modes). Assumed intended, unchanged. |
+## 2026-11-28 — RC-194/RC-195: admin auth P0s from bug hunt (#1, #2)
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt 2026-11-28 P0 #1: `trustProxy: true` let a client-sent `X-Forwarded-For` set `request.ip` (admin IP allowlist bypass, per-IP rate limits dodged). P0 #2: `verifyAdminSession` trusted the team JWT role claim, so a deactivated/demoted SUPER_ADMIN kept unscoped /v1/team Super Admin via `x-admin-key` for up to 12 h. |
+| Fix | `apps/api/src/index.ts`: prod `trustProxy: 1` (Railway edge only). `admin-auth.ts`: `verifyAdminSession` delegates to `adminSessionInfo` (DB re-read of role + `is_active`). `team-session.ts`: comment only. |
+| Tests | `admin-role-escalation.test.ts`: DB-role-not-claim, deactivated/deleted refused, Fastify `trustProxy: 1` ignores spoofed leftmost XFF. |
+| Local runs | worktree `E:/Kanchuki-bughunt` on main `51032fc4`: api vitest 263 files / 3632 passed (12 skipped); `tsc --noEmit` 0; `biome check src/` clean (589 files). Actions blocked by billing. |
+| Not done | Merge + deploy; post-deploy check that admin allowlist still admits the office IP (if it fails, Railway adds >1 hop: raise the count). |
+## 2026-11-28 — RC-196: Deletion Vault writes (bug hunt #3, #4)
+
+| Area | Change |
+|---|---|
+| Why | Vault snapshots never landed: Prisma `create` = INSERT … RETURNING needs SELECT the INSERT-only role lacks; plus concurrent cold-init callers got `null` and skipped. Errors only logged. |
+| Fix | `packages/db/src/vault.ts`: `createMany` instead of `create`; cached init promise replaces `_initAttempted` flag. |
+| Tests | New `packages/db/src/vault-write.test.ts` (fails on old code). db vitest 21 passed / 2 skipped; db + api `tsc` 0; Biome clean; 5 vault-touching api test files 45 passed. |
+| Not done | Live vault check (vault is separate Railway Postgres; Supabase query does not apply). Admin vault read page needs SELECT, not granted by setup script. |
+
+## 2026-11-29 — RC-210 + RC-211: staff and catalog-delegate sessions end with the shop
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt #12 + #13. Staff of a soft-deleted shop kept API access and token refresh until purge; a catalog-delegate token survived a deactivated agent or a suspended/deleted shop for up to 8 h. |
+| Fix | `plugins/auth.ts`: staff `where` adds `retailer: { deleted_at: null }` (RC-210); catalog ticket query selects `assigned_to.is_active` + `retailer.is_suspended/deleted_at` and `stillLive` requires them (RC-211). `routes/auth.ts` `/auth/refresh`: deleted shop (owner or staff) → signOut + 403 `ACCOUNT_DELETED` (RC-210). Branch `fix/auth-liveness-retailer-state` off main. |
+| Tests | New `plugins/auth-liveness.test.ts` (6, real `authPlugin` + signed tokens) and `routes/auth-refresh.test.ts` (3). 6 cases red on old code. |
+| Migrations | None. |
+| Local runs | API tsc 0; plugins + auth route tests 12 files / 170 passed; full API vitest see PR; Biome clean on touched files. |
+| Not done | Multi-shop staff edge in refresh (see RC-210 limits). |
+### 2026-11-29 — Auth login race + staff relink (bug hunt #37/#38, RC-225/226)
+
+| Item | Detail |
+|---|---|
+| Branch / PR | `fix/auth-login-races` → main, PR pending, not merged, not deployed. |
+| Change | `withPhoneSessionLock` serializes the Supabase session mint per phone (fails open); staff login relinks a stale `auth_user_id`, prefers the already-linked row, frees the unique id from other rows. |
+| Tests | API lib +3, auth route +3 (red first); `staff.updateMany` added to 4 auth test mocks. |
+| Follow-up | Invite join path 1b multi-shop P2002 edge. |
+## 2026-11-29 — RC-209: dev seed refuses non-local databases
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt #11. `prisma/seed.ts` wiped 15 core tables with no check of the target DB; seed or `migrate reset` with a prod/staging URL = full wipe. |
+| Fix | New `packages/db/prisma/seed-guard.ts` (`assertSeedTargetIsLocal`), first line of `main()`. Allows only localhost/127.0.0.1/[::1]/postgres/db hosts and non-production `NODE_ENV`; no override. Branch `fix/seed-prod-guard` off main. |
+| Tests | New `prisma/seed-guard.test.ts` (12) incl. a source check that the guard precedes the first `deleteMany`. Red before the guard existed. Seed not run. |
+| Migrations | None. |
+| Local runs | db vitest 3 files passed / 1 skipped (32 tests); db tsc 0; guard file strict tsc 0; Biome clean on new files (12 pre-existing `console.log` warnings in seed.ts). |
+| Not done | Remote DB tunnelled to localhost still passes the host check. |
+## 2026-11-28 — RC-201: GST periods, invoice FY and invoice date in IST
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt #15. Every GST date calc used server-local time; Railway runs UTC, so a 02:00 IST 1 Apr payment got the old FY invoice number, landed in the March report, and the PDF said 31 Mar. Dev machines run IST, so tests never saw it. |
+| Fix | New `apps/api/src/lib/ist.ts` (`IST_OFFSET_MS`, `IST_TIME_ZONE`, `istParts`, `istRange`). Admin `admin-gst.ts` (3 range builders, default year, monthly bucket) and retailer `growth-gst.ts` (2 range builders, default year, monthly bucket) use it; `getFinancialYear` uses `istParts`; `formatInvoiceDate` adds `timeZone: 'Asia/Kolkata'`. Branch `fix/gst-ist-timezone` off main. Retailer `growth-gst.ts` was not in the bug-hunt row but has the same bug, so it is included. |
+| Tests | All pin `process.env.TZ = 'UTC'`: new `lib/ist.test.ts` (6), `gst-invoice-number.test.ts` +2, `addon-gst-reports.test.ts` +4 (admin + retailer summary bounds, monthly bucket) and one existing assertion moved from local `new Date(2026, 10, 1)` to explicit instants, `generate-gst-invoice.test.ts` +1 (PDF date `1 Apr 2026`). The new cases are red on old code. |
+| Migrations | None. |
+| Local runs | API tsc 0 errors; API vitest 264 files passed / 3 skipped; Biome clean on the 9 touched files. |
+| Not done | Already-issued invoices with wrong FY number/date not renumbered (legal docs, owner). Other local-time code left: `quota.ts` periods, `admin-commission.ts` period keys, `billing-addons.ts:318`, `admin-plans.ts:644`, `admin-retailers-list.ts:16`; three private IST offset copies (commission, referral-accrue, post-schedule-builder) not folded in. |
+## 2026-11-29 — RC-213: GST report filters (bug hunt #16, #17, #39)
+
+| Area | Change |
+|---|---|
+| Why | Out-of-range year silently dropped the GST date filter (all-time totals under a wrong year); admin page read `orders`/`customer` that the API never sends; year arrows kept the old page so transactions vanished. |
+| Fix | `admin-gst.ts` (4 handlers) + `growth-gst.ts` (3): `if (!q.success) throw q.error` after `safeParse` -> 422; year max 2030 -> 2100. `admin/reports/gst/page.tsx`: arrows `setPage(1)` + bounded 2020..current year, `payments` column, Customer column removed. Branch `fix/gst-report-filters`. |
+| Tests | `addon-gst-reports.test.ts` +8 (7 endpoints 422 on year 2019, no query; 2031 accepted). Red first (8 failed), then 28/28. |
+| Migrations | None. |
+| Overlap | PR #384 (GST IST) edits the date-range blocks in the same two files; this diff only adds lines after `safeParse` and changes the year cap, checked with a trial merge. |
+| Not done | Mobile GST year arrows unbounded (SDK-58 base). Not device/browser tested. |
+## 2026-11-29 — RC-232: ₹0 GST base invoiced (bug hunt #46)
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt 2026-11-28 #46 (owner approved). Falsy check on `amount_excluding_gst` → ₹0 payment never invoiced, backfill re-queued it forever. |
+| Fix | `generate-gst-invoice.ts`: `== null` instead of `!` in the subscription and add-on checks. Branch `fix/gst-invoice-zero-base`. |
+| Tests | `generate-gst-invoice.test.ts` +3 (₹0 add-on, ₹0 subscription, null base throws). |
+| Migrations | None. |
+| Local runs | api tsc clean; Biome 2 files clean; API full suite 264 files passed / 3 skipped, 3638 tests passed / 12 skipped. |
+## 2026-11-28 — RC-197/198/199: add-on credit via webhook, all packs gated, Razorpay event dedupe
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt 2026-11-28 #5-#7 (billing). #5 legacy add-on packs sold on plans where they credit nothing; #6 add-ons credited only by the browser redirect, so a closed tab = paid and never credited; #7 300 s webhook age window rejected Razorpay's own retries (original `created_at`, up to 24 h). |
+| Fix | `billing-addons.ts`: `canCredit(retailerId, plan, resourceType)` gates every pack at checkout (422); credit step extracted to exported `completeAddonPurchase()`. `billing-webhook.ts`: `payment_link.paid` branch calls it (500 on credit failure); age window 300 s → 48 h + dedupe on `x-razorpay-event-id`; `onResponse` releases the id on 5xx. New `lib/razorpay-event-dedupe.ts` (Redis SET NX, 48 h TTL, VITEST bypass). Branch `fix/billing-addon-credit` (off main `51032fc4`). |
+| Tests | `billing.test.ts` +10 (8 fail on old code); file 49/49. |
+| Migrations | None. |
+| Local runs | Actions blocked by billing, all local: API vitest 263 files passed / 3 skipped, 3640 tests passed / 12 skipped; `tsc --noEmit` exit 0; Biome clean on the 4 changed files. |
+| Owner action | Razorpay dashboard → Webhooks → tick `payment_link.paid`, or #6 stays callback-only. |
+| Not done | Out-of-order webhook events. Add-on purchases already stuck PENDING need a one-off Razorpay reconcile. No live Razorpay/Redis run. |
+## 2026-11-29 — RC-214/215/216: billing page batch (bug hunt #18, #19, #20)
+
+| Area | Change |
+|---|---|
+| Why | #19 add-on packs charged the ex-GST price as GST-inclusive while the page says 18% is added; #18 trial retailer with a picked plan had no Cancel button but the API demanded a cancel, and PAST_DUE was not blocked (second live subscription); #20 invoice PDF `window.open` after `await` popup-blocked on iOS, error swallowed. |
+| Fix | `billing-addons.ts`: charge/store `computeSubscriptionGst({ basePaise: pack.price_paise }).gross` (owner option B). `billing-subscription.ts`: block list + PAST_DUE. Web `billing/lib.ts` `hasLiveSubscription`; `billing/page.tsx` Cancel button / plan cards / hint use it; invoice PDF same-tab + inline error. Branch `fix/billing-web`. |
+| Tests | `billing.test.ts`: valid-pack test pins gross 17582 (red first), +1 PAST_DUE block test (red first), 2 old ex-GST pins updated; 40/40. `billing-addons.test.ts` try-on pack pin 23600 → 27848. Web `billing/__tests__/lib.test.ts` +1 (red first), 5/5; `web-xss-sinks.test.ts` `_blank` floor 6 → 5 (the invoice-PDF call is gone). |
+| Migrations | None. |
+| Overlap | PR #382 rewrites `billing-addons.ts`; trial merge clean, and its callback/webhook compare against stored `amount_inr`, so the gross charge stays consistent. |
+| Not done | Not browser/device tested. Add-ons now cost 18% more for retailers (owner decision). |
+## 2026-11-29 — RC-238: add-on failed page copy (bug hunt #48)
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt 2026-11-28 #48 (owner approved). `status=failed` showed "may already be credited". |
+| Fix | `apps/web/src/app/billing/addon-success/page.tsx`: `isFailed` branch with failed copy + own support mailto. Branch `fix/addon-success-failed-copy`. |
+| Tests | New `addon-success/__tests__/page.test.tsx` (3). |
+| Migrations | None. |
+| Local runs | web tsc clean, eslint clean on the page, Biome clean; web full suite 94 files / 912 tests. |
+## 2026-11-29 — RC-217/218: job ownership + tag metadata (bug hunt #28, #30)
+
+| Area | Change |
+|---|---|
+| Why | #28 Studio Shoot / Ken Burns re-checks ignored the product's `deleted_at`, so trashed products still got paid AI runs; Ken Burns also skipped `retailer_id`. #30 tag job replaced `Product.metadata` wholesale and lost keys like `dummy`. |
+| Fix | `studio-shoot.ts`: `product: { deleted_at: null }` on photo lookup, `deleted_at: null` on product lookup. `generate-ken-burns-video.ts`: `retailer_id` + `product: { deleted_at: null }`. `tag-product.ts`: select `metadata`, spread it under the AI keys. Branch `fix/job-ownership-metadata`. |
+| Tests | +3, all red first: `studio-shoot-quota.test.ts` (where clauses), `generate-ken-burns-video.test.ts` (source pin), `tag-product.test.ts` (keeps `dummy`). |
+| Migrations | None. |
+| Not done | Products PATCH metadata replace (deferred by owner); `tag-product` trashed-product check. |
+
+### 2026-11-29 — Studio gating honours product audience (bug hunt #23, RC-221)
+
+| Item | Detail |
+|---|---|
+| Branch / PR | `fix/kidswear-audience-gating` → main, PR pending, not merged, not deployed. |
+| Change | `productProfile` takes `audience`; products-studio GET/POST, promo-video and studio-shoot job selects load it; prompt demographic uses it. |
+| Tests | shared +6, API +4 (red first). |
+| Follow-up | Mobile `ProductStudioModal` demographic filter (SDK-58 base). Merge note: studio-shoot job select also touched by #395. |
+## 2026-11-29 — RC-229/RC-230: Product.metadata merge + tag-product trashed guard
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt 2026-11-28 batch 4 (owner approved). Tag job with a visible design number replaced `Product.metadata` (wiped translations + dummy flags); products PUT did the same (latent). Tag job paid quota + vision call before checking the product existed / was not trashed; purged product → P2025 → retries paid again. |
+| Fix | `jobs/tag-product.ts`: product read moved to the top as `findFirst({ id, retailer_id, deleted_at: null })`, null → return; `metadata` selected and merged under design_number. `routes/products/products-crud.ts` PUT: metadata shallow-merged onto `existing.metadata`. Branch `fix/product-metadata-merge`. |
+| Tests | `tag-product.test.ts`: mock `findUnique` → `findFirst`; + merge test, + trashed/missing skip test. `products-size-chart.test.ts`: + 3 "metadata on update" tests. Red before fix, green after. |
+| Migrations | None. |
+| Local runs | api tsc clean; Biome 4 files clean; API full suite 263 files passed / 3 skipped, 3635 tests passed / 12 skipped. |
+| Not done | Wiped metadata on existing rows not restored. Read-then-write merge has no row lock. |
 ## 2026-11-29 — RC-237: try-on DISCARDED stays DISCARDED; tag-product dead imports (bug hunt #45, #47)
 
 | Area | Change |
