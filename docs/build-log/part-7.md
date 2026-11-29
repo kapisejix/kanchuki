@@ -1167,3 +1167,14 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Tests | `generate-gst-invoice.test.ts` +3 (₹0 add-on, ₹0 subscription, null base throws). |
 | Migrations | None. |
 | Local runs | api tsc clean; Biome 2 files clean; API full suite 264 files passed / 3 skipped, 3638 tests passed / 12 skipped. |
+## 2026-11-28 — RC-197/198/199: add-on credit via webhook, all packs gated, Razorpay event dedupe
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt 2026-11-28 #5-#7 (billing). #5 legacy add-on packs sold on plans where they credit nothing; #6 add-ons credited only by the browser redirect, so a closed tab = paid and never credited; #7 300 s webhook age window rejected Razorpay's own retries (original `created_at`, up to 24 h). |
+| Fix | `billing-addons.ts`: `canCredit(retailerId, plan, resourceType)` gates every pack at checkout (422); credit step extracted to exported `completeAddonPurchase()`. `billing-webhook.ts`: `payment_link.paid` branch calls it (500 on credit failure); age window 300 s → 48 h + dedupe on `x-razorpay-event-id`; `onResponse` releases the id on 5xx. New `lib/razorpay-event-dedupe.ts` (Redis SET NX, 48 h TTL, VITEST bypass). Branch `fix/billing-addon-credit` (off main `51032fc4`). |
+| Tests | `billing.test.ts` +10 (8 fail on old code); file 49/49. |
+| Migrations | None. |
+| Local runs | Actions blocked by billing, all local: API vitest 263 files passed / 3 skipped, 3640 tests passed / 12 skipped; `tsc --noEmit` exit 0; Biome clean on the 4 changed files. |
+| Owner action | Razorpay dashboard → Webhooks → tick `payment_link.paid`, or #6 stays callback-only. |
+| Not done | Out-of-order webhook events. Add-on purchases already stuck PENDING need a one-off Razorpay reconcile. No live Razorpay/Redis run. |
