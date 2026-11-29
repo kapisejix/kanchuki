@@ -413,6 +413,25 @@ describe('Gemini adapter', () => {
   });
 });
 
+// RC-219 — Gemini used a bare fetch with no signal, so a hung Gemini call after
+// failover never returned and stalled the AI_TAGGING worker.
+describe('Gemini fetch is bounded (RC-219)', () => {
+  it('passes a 60 s AbortSignal.timeout to fetch', async () => {
+    secretState.keys.set('ANTHROPIC_API_KEY', undefined);
+    secretState.keys.set('OPENAI_API_KEY', undefined);
+    mockGeminiFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ candidates: [{ content: { parts: [{ text: '{"a":1}' }] } }] }),
+    });
+    const spy = vi.spyOn(AbortSignal, 'timeout');
+    await runVisionExtract(extractReq);
+    expect(spy).toHaveBeenCalledWith(60_000);
+    const signal = mockGeminiFetch.mock.calls[0]?.[1]?.signal;
+    expect(signal).toBe(spy.mock.results[0]?.value);
+    spy.mockRestore();
+  });
+});
+
 // RC-079 — SDK defaults are a 10 min timeout and 2 retries per call, multiplied by up to
 // 3 BullMQ attempts. A hung provider must give up in about a minute.
 describe('provider SDK clients are bounded (RC-079)', () => {
@@ -428,5 +447,34 @@ describe('provider SDK clients are bounded (RC-079)', () => {
     for (const opts of clientOptions) {
       expect(opts).toMatchObject({ timeout: 60_000, maxRetries: 1 });
     }
+  });
+});
+
+describe('key rotation (RC-223)', () => {
+  it('rebuilds the Claude and OpenAI clients when the stored key changes', async () => {
+    mockClaudeCreate.mockResolvedValue(claudeToolUse({ category: 'Kurti' }));
+    await runVisionExtract(extractReq);
+    secretState.keys.set('ANTHROPIC_API_KEY', 'sk-ant-rotated');
+    await runVisionExtract(extractReq);
+    expect(clientOptions.at(-1)).toMatchObject({ apiKey: 'sk-ant-rotated' });
+
+    __resetProviderHealth();
+    mockClaudeCreate.mockRejectedValue(apiError(429, 'rate limit'));
+    mockOpenAICreate.mockResolvedValue({
+      choices: [{ message: { content: '{"category":"Kurti"}' } }],
+    });
+    await runVisionExtract(extractReq);
+    secretState.keys.set('OPENAI_API_KEY', 'sk-openai-rotated');
+    __resetProviderHealth();
+    await runVisionExtract(extractReq);
+    expect(clientOptions.at(-1)).toMatchObject({ apiKey: 'sk-openai-rotated' });
+  });
+
+  it('reuses the client while the key is unchanged', async () => {
+    mockClaudeCreate.mockResolvedValue(claudeToolUse({ category: 'Kurti' }));
+    await runVisionExtract(extractReq);
+    const built = clientOptions.length;
+    await runVisionExtract(extractReq);
+    expect(clientOptions.length).toBe(built);
   });
 });

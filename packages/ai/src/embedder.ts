@@ -1,17 +1,17 @@
 import { createHash } from 'node:crypto';
-import { getSecret } from '@kanchuki/db';
 import { normalizeSearchQuery } from '@kanchuki/shared';
 import OpenAI from 'openai';
+import { SDK_MAX_RETRIES, SDK_TIMEOUT_MS, clientForKey } from './providers.js';
 
-let _openai: OpenAI | null = null;
-async function getOpenAI(): Promise<OpenAI> {
-  _openai ??= new OpenAI({
-    apiKey: await getSecret('OPENAI_API_KEY'),
-    // RC-079: same bounds as the providers.ts clients (SDK default is 10 min x 2 retries).
-    timeout: 60_000,
-    maxRetries: 1,
-  });
-  return _openai;
+const openaiClients = new Map<string, { apiKey: string; client: OpenAI }>();
+function getOpenAI(): Promise<OpenAI> {
+  // RC-223: rebuilt when the key rotates. RC-079: same bounds as the providers.ts clients.
+  return clientForKey(
+    openaiClients,
+    'OPENAI_API_KEY',
+    'OPENAI_API_KEY',
+    (apiKey) => new OpenAI({ apiKey, timeout: SDK_TIMEOUT_MS, maxRetries: SDK_MAX_RETRIES }),
+  );
 }
 
 export const EMBEDDING_MODEL = 'text-embedding-3-small';
