@@ -1084,4 +1084,4 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Fix | `generate-gst-invoice.ts`: `== null` instead of `!` in the subscription and add-on checks. Branch `fix/gst-invoice-zero-base`. |
 | Tests | `generate-gst-invoice.test.ts` +3 (₹0 add-on, ₹0 subscription, null base throws). |
 | Migrations | None. |
-| Local runs | api tsc clean; Biome 2 files clean; API full suite 264 files passed / 3 skipped, 3638 tests passed / 12 skipped. | |
+| Local runs | api tsc clean; Biome 2 files clean; API full suite 264 files passed / 3 skipped, 3638 tests passed / 12 skipped. |
