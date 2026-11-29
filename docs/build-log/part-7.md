@@ -1257,3 +1257,13 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Change | db signal listeners removed, `disconnectPrisma()` exported; `stopWorkers()`; new `lib/graceful-shutdown.ts` (drain → release → exit 0, 25 s grace → exit 1) wired in `index.ts`. |
 | Tests | `graceful-shutdown.test.ts` 8 (red first). |
 | Owner | Check Railway draining time (SIGTERM→SIGKILL); ~30 s lets the 25 s drain finish. |
+## 2026-11-29 — RC-233 to RC-236: shared search/price/kids helpers (bug hunt #40-#43)
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt 2026-11-28 P2 #40-#43 (owner approved). |
+| Fix | `KIDS_WORDS_RE` whole-word kids match (audienceForText, isKidsProduct) + "baby pink/blue" exclusion in demographicForCategory (RC-233); budget regex `₹`/`rs` + ₹100 floor for bare ranges (RC-234); single-pass Hindi→English normalise (RC-235); formatPriceRange one-side fallback (RC-236). Branch `fix/shared-search-price-utils`. |
+| Tests | 11 new cases in `utils.test.ts`, `my-style-kids.test.ts`, `product-audience.test.ts`. |
+| Migrations | None. |
+| Local runs | shared tsc clean, 21 files / 335 tests; api tsc clean, 264 files / 3635 tests passed (12 skipped); web 93 files / 909 tests; Biome clean. |
+| Not done | Prisma audience-NULL keyword fallback still `contains`; stored `products.audience` not re-classified. |

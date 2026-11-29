@@ -119,3 +119,17 @@ describe('demographicForCategory with a stored audience', () => {
     expect(demographicForCategory('Kids')).toBe('kids_boy');
   });
 });
+
+// RC-233: a colour word in the product name must not file it under kids.
+describe('baby pink / boyfriend are not kids (RC-233)', () => {
+  it('audienceForText', () => {
+    expect(audienceForText('Ladies Suit', null, 'Baby Pink Anarkali')).toBe('WOMEN');
+    expect(audienceForText('Jeans', 'Boyfriend fit', null)).toBeNull();
+    expect(audienceForText('Kids', null, 'Baby Pink Frock for girls')).toBe('GIRLS');
+  });
+  it('demographicForCategory', () => {
+    expect(demographicForCategory('Ladies', 'Baby Pink Anarkali')).toBe('womens');
+    expect(demographicForCategory('Ladies', 'Baby blue saree')).toBe('womens');
+    expect(demographicForCategory('Baby', 'Frock')).toBe('kids_boy');
+  });
+});
