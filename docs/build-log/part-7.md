@@ -1064,3 +1064,13 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Local runs | main `2142d7e9`: typecheck 9/9; mobile 68 files / 735 tests; shared 21 files / 320 tests; Biome 1 error = gitignored `apps/mobile/expo-env.d.ts`. |
 | Not done | 319 older products have no embeddings (no backfill job). Ledger: reconciled same day, see next row. |
 | Ledger | `_prisma_migrations` was missing 67 rows (049-081, 127, 139-172), all applied by hand. Read-only check: every table/column/enum/type live, or dropped on purpose later (festival_backgrounds + IncentiveTriggerType by 082, gmb_configured_at by 146, social_templates by 156). Owner ran `prisma migrate resolve --applied` per name over the session pooler (:5432, `PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK=1` after Supavisor left an orphaned advisory lock 72707369 that needed `pg_terminate_backend`). Result: 178 rows, 173 applied, `migrate status` up to date. Transaction pooler :6543 hangs migrate. |
+## 2026-11-29 — RC-208: collection bulk-send only messages consented customers
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt #9. `POST /collections/:id/bulk-send` loaded customers without `consent_given: true`, so walk-ins who never opted in got WhatsApp templates (DPDP). Only unguarded WhatsApp send path. |
+| Fix | `consent_given: true` added to the customer `findMany`; response adds `skipped`. Branch `fix/bulk-send-consent` off main. |
+| Tests | New `collections-bulk-send.test.ts` (1): consented + non-consented pick → 1 Meta call, `sent: 1, skipped: 1`. Red on old code. |
+| Migrations | None. |
+| Local runs | API tsc 0 errors; collections tests 3 files / 29 passed; full API vitest see PR. Biome clean on touched files. |
+| Not done | Mobile bulk-send result does not show `skipped`. |

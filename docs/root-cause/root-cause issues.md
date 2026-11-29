@@ -12,6 +12,14 @@
 
 > **Split 2026-09-26:** this file grew past the 150k-char doc limit. RC-030 and older now live in [`root-cause issues (part 2, RC-030 and older).md`](./root-cause%20issues%20%28part%202%2C%20RC-030%20and%20older%29.md). Same tracker, same rules (see `README.md`) — split only, no content changed or dropped.
 
+## RC-208 — Collection bulk-send messaged customers without consent
+
+- **Component:** `apps/api/src/routes/collections.ts` (`POST /collections/:id/bulk-send`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#9). A manager picking up to 100 customers, including walk-ins saved without consent, sent the retailer's WhatsApp Business template to all of them. DPDP risk: messaging people who never opted in.
+- **Root cause:** the route's `prisma.customer.findMany` filtered by id, retailer and `deleted_at` only. Every other customer-messaging path (campaign send `growth-campaigns-send.ts`, reactivation, passport-welcome via `canMessage()`) filters `consent_given: true`; this one was written separately and missed it.
+- **Fix:** add `consent_given: true` to the `where`. The response gains `skipped` = distinct ids picked minus customers messaged, so the app can say why fewer were sent. Existing clients ignore the extra field.
+- **Proof:** `collections-bulk-send.test.ts` sends to one consented and one non-consented customer; asserts the query carries `consent_given: true`, exactly one Meta call to the consented number, and `{ sent: 1, skipped: 1 }`. Red on old code. **Limits:** mobile does not show `skipped` yet.
+
 ## RC-185 — My Style hid a saved palette whenever the feed failed
 
 - **Component:** `apps/web/src/app/(shopper)/my-style/page.tsx`, `apps/api/src/routes/public/public-my-style.ts`.
