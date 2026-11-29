@@ -121,6 +121,7 @@ export async function handleStudioShoot(data: StudioShootJobData): Promise<void>
         fabric_estimate: true,
         pattern: true,
         embellishments: true,
+        audience: true,
       },
     });
 

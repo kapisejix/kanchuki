@@ -1207,3 +1207,11 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Migrations | None. |
 | Not done | Products PATCH metadata replace (deferred by owner); `tag-product` trashed-product check. |
 
+### 2026-11-29 — Studio gating honours product audience (bug hunt #23, RC-221)
+
+| Item | Detail |
+|---|---|
+| Branch / PR | `fix/kidswear-audience-gating` → main, PR pending, not merged, not deployed. |
+| Change | `productProfile` takes `audience`; products-studio GET/POST, promo-video and studio-shoot job selects load it; prompt demographic uses it. |
+| Tests | shared +6, API +4 (red first). |
+| Follow-up | Mobile `ProductStudioModal` demographic filter (SDK-58 base). Merge note: studio-shoot job select also touched by #395. |

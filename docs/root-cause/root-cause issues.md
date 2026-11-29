@@ -50,6 +50,14 @@
 - **Fix:** `withPhoneSessionLock(phone, fn)`: per-phone Redis lock on the OTP client (short-fail), `SET NX EX 10`, polls every 100 ms up to 5 s, releases only its own token. Fails open (Redis down / wait timeout → runs anyway). The single caller wraps `ensureSupabaseSession`.
 - **Proof:** `msg91-otp.test.ts` +3 (second mint waits for the first, other phone not blocked, released on throw), `auth-msg91.test.ts` +1 (sign-in runs inside the lock), red first. **Limits:** release is get+del, not atomic (holder past 10 s TTL could free the next lock; noted in code).
 
+## RC-221 — Kidswear got adult-model shoots and person videos
+
+- **Component:** `packages/shared/src/studio-gating.ts`, `apps/api/src/routes/products/products-studio.ts`, `apps/api/src/routes/products/products-video-ai.ts`, `apps/api/src/jobs/studio-shoot.ts`, `apps/api/src/lib/studio-shoot.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#23). A product the retailer (or the audience backfill) marked GIRLS/BOYS/KIDS_UNISEX but named without a kids keyword ("Silk Lehenga") was offered Model Only styles, passed the POST gate, got person video styles, and its prompt asked for "a graceful adult Indian woman fashion model". The reverse also held: audience=WOMEN with "teen girls" in the name read as a teen.
+- **Root cause:** `demographicForCategory(category, name, audience)` was built so the audience wins, but every caller passed two arguments. `StudioProductInput` had no `audience`, and none of the four product reads selected it.
+- **Fix:** `StudioProductInput.audience` → `productProfile` passes it; `audience: true` on the products-studio GET and POST selects, `PRODUCT_PROFILE_SELECT` (promo video) and the studio-shoot job select; `StudioProduct.audience` → `resolveDemographic`. No audience keeps the keyword guess.
+- **Proof:** `studio-gating.test.ts` +6 (GIRLS/BOYS/KIDS_UNISEX block model styles, GIRLS → kids_girl, WOMEN beats a keyword, no audience unchanged), `studio-shoot.test.ts` +4 (GIRLS product → child person clause; source pins on all four selects); all red on the old code except the no-audience control. **Limits:** mobile `ProductStudioModal.tsx:87` still filters MODEL style tags by the keyword guess (cosmetic: the server's `model_available` already forces the product tab); the admin bench passes an explicit demographic and is unchanged.
+
 ## RC-218 — Tag job wiped product metadata
 
 - **Component:** `apps/api/src/jobs/tag-product.ts` (`handleTagProduct`).
