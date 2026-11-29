@@ -1101,3 +1101,12 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Tests | `admin-role-escalation.test.ts`: DB-role-not-claim, deactivated/deleted refused, Fastify `trustProxy: 1` ignores spoofed leftmost XFF. |
 | Local runs | worktree `E:/Kanchuki-bughunt` on main `51032fc4`: api vitest 263 files / 3632 passed (12 skipped); `tsc --noEmit` 0; `biome check src/` clean (589 files). Actions blocked by billing. |
 | Not done | Merge + deploy; post-deploy check that admin allowlist still admits the office IP (if it fails, Railway adds >1 hop: raise the count). |
+## 2026-11-28 — RC-196: Deletion Vault writes (bug hunt #3, #4)
+
+| Area | Change |
+|---|---|
+| Why | Vault snapshots never landed: Prisma `create` = INSERT … RETURNING needs SELECT the INSERT-only role lacks; plus concurrent cold-init callers got `null` and skipped. Errors only logged. |
+| Fix | `packages/db/src/vault.ts`: `createMany` instead of `create`; cached init promise replaces `_initAttempted` flag. |
+| Tests | New `packages/db/src/vault-write.test.ts` (fails on old code). db vitest 21 passed / 2 skipped; db + api `tsc` 0; Biome clean; 5 vault-touching api test files 45 passed. |
+| Not done | Live vault check (vault is separate Railway Postgres; Supabase query does not apply). Admin vault read page needs SELECT, not granted by setup script. |
+
