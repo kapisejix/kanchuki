@@ -12,6 +12,22 @@
 
 > **Split 2026-09-26:** this file grew past the 150k-char doc limit. RC-030 and older now live in [`root-cause issues (part 2, RC-030 and older).md`](./root-cause%20issues%20%28part%202%2C%20RC-030%20and%20older%29.md). Same tracker, same rules (see `README.md`) — split only, no content changed or dropped.
 
+## RC-226 — Staff never relinked after a Supabase user was recreated
+
+- **Component:** `apps/api/src/routes/auth.ts` (staff login detection).
+- **Symptom:** found in the 2026-11-28 bug hunt (#38). If a staff member's Supabase auth user is deleted and recreated, OTP login still succeeds, but `staff.auth_user_id` keeps the old id; `plugins/auth.ts` resolves staff by `auth_user_id = sub`, so every call returns 403 RETAILER_NOT_FOUND, permanently.
+- **Root cause:** the staff branch linked `auth_user_id` only when it was null; the retailer branch already relinked on mismatch.
+- **Fix:** relink when `auth_user_id !== user.id`. Lookup prefers the staff row already linked to this user (a phone can be staff at two shops: `@@unique([retailer_id, phone])`), then falls back to the phone match. Because `auth_user_id` is `@unique`, the same transaction clears the user from any other row first. Pending invites are consumed only on the first link (null → id), as before.
+- **Proof:** `auth-msg91.test.ts` +2 (stale id relinked + other holder freed; already-linked row preferred, no write), red first. 4 auth test mocks gained `staff.updateMany`. **Limits:** invite join path (1b) still sets `auth_user_id` without freeing another row, so a multi-shop invite can still P2002; multi-shop staff stays one-login-one-shop.
+
+## RC-225 — Concurrent OTP verifies overwrote each other's session password
+
+- **Component:** `apps/api/src/lib/msg91-otp.ts`, `apps/api/src/routes/auth.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#37). Widget auto-verify and a Verify tap both reach `/otp/verify` for the same phone; one returns OTP_VERIFY_FAILED 500.
+- **Root cause:** `ensureSupabaseSession` mints a session by setting a new random password on the Supabase user, then `signInWithPassword` with it. Two concurrent mints interleave: B's `updateUserById` lands between A's update and A's sign-in, so A signs in with a stale password.
+- **Fix:** `withPhoneSessionLock(phone, fn)`: per-phone Redis lock on the OTP client (short-fail), `SET NX EX 10`, polls every 100 ms up to 5 s, releases only its own token. Fails open (Redis down / wait timeout → runs anyway). The single caller wraps `ensureSupabaseSession`.
+- **Proof:** `msg91-otp.test.ts` +3 (second mint waits for the first, other phone not blocked, released on throw), `auth-msg91.test.ts` +1 (sign-in runs inside the lock), red first. **Limits:** release is get+del, not atomic (holder past 10 s TTL could free the next lock; noted in code).
+
 ## RC-185 — My Style hid a saved palette whenever the feed failed
 
 - **Component:** `apps/web/src/app/(shopper)/my-style/page.tsx`, `apps/api/src/routes/public/public-my-style.ts`.

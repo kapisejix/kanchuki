@@ -67,8 +67,13 @@ const { FakeRedis, store: fakeStore } = vi.hoisted(() => {
 vi.mock('ioredis', () => ({ Redis: FakeRedis }));
 
 // Import AFTER the ioredis mock (vi.mock hoists anyway).
-const { isMsg91OtpConfigured, sendOtpViaMsg91, verifyMsg91WidgetToken, verifyStoredOtp } =
-  await import('./msg91-otp.js');
+const {
+  isMsg91OtpConfigured,
+  sendOtpViaMsg91,
+  verifyMsg91WidgetToken,
+  verifyStoredOtp,
+  withPhoneSessionLock,
+} = await import('./msg91-otp.js');
 
 const fetchMock = vi.fn();
 
@@ -326,5 +331,47 @@ describe('verifyMsg91WidgetToken', () => {
       code: 'INVALID_OTP',
       status: 401,
     });
+  });
+});
+
+describe('withPhoneSessionLock (RC-225)', () => {
+  it('runs a second login for the same phone only after the first finishes', async () => {
+    const order: string[] = [];
+    let release!: () => void;
+    const first = withPhoneSessionLock('9876543210', async () => {
+      order.push('a:start');
+      await new Promise<void>((r) => {
+        release = r;
+      });
+      order.push('a:end');
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    const second = withPhoneSessionLock('9876543210', async () => {
+      order.push('b:start');
+    });
+    await new Promise((r) => setTimeout(r, 250));
+    expect(order).toEqual(['a:start']);
+    release();
+    await Promise.all([first, second]);
+    expect(order).toEqual(['a:start', 'a:end', 'b:start']);
+    expect([...fakeStore.keys()].some((k) => k.includes('session-lock'))).toBe(false);
+  });
+
+  it('does not block a different phone', async () => {
+    let release!: () => void;
+    const first = withPhoneSessionLock('9876543210', () => new Promise<void>((r) => (release = r)));
+    await new Promise((r) => setTimeout(r, 20));
+    await expect(withPhoneSessionLock('9123456789', async () => 'ok')).resolves.toBe('ok');
+    release();
+    await first;
+  });
+
+  it('releases the lock when the work throws', async () => {
+    await expect(
+      withPhoneSessionLock('9876543210', async () => {
+        throw new Error('boom');
+      }),
+    ).rejects.toThrow('boom');
+    await expect(withPhoneSessionLock('9876543210', async () => 'next')).resolves.toBe('next');
   });
 });

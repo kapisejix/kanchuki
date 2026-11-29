@@ -13,6 +13,7 @@ import {
   sendOtpViaMsg91,
   verifyMsg91WidgetToken,
   verifyStoredOtp,
+  withPhoneSessionLock,
 } from '../lib/msg91-otp.js';
 import { hashStaffInviteToken, staffInviteLinksEnabled } from '../lib/staff-invite.js';
 import { AppError, validationError } from '../plugins/error-handler.js';
@@ -447,7 +448,8 @@ export const authRoutes: FastifyPluginAsync = async (server) => {
           `[auth] /otp/verify phone=${phone} msg91Verified=true → minting Supabase session`,
         );
       }
-      const created = await ensureSupabaseSession(phone);
+      // RC-225: one mint per phone at a time — each mint resets the password it signs in with.
+      const created = await withPhoneSessionLock(phone, () => ensureSupabaseSession(phone));
       user = created.user;
       session = created.session;
     } else {
@@ -527,33 +529,48 @@ export const authRoutes: FastifyPluginAsync = async (server) => {
     if (!pending) {
       // ── Staff Login Detection ────────────────────────────────────────
       // Only check Staff if this phone is not an existing retailer owner.
-      const staffMember = await prisma.staff.findFirst({
-        where: { phone, is_active: true, retailer: { deleted_at: null } },
-        select: {
-          id: true,
-          name: true,
-          role: true,
-          retailer_id: true,
-          auth_user_id: true,
-          retailer: { select: { id: true, shop_name: true, city: true } },
-        },
-      });
+      const staffWhere = { phone, is_active: true, retailer: { deleted_at: null } };
+      const staffSelect = {
+        id: true,
+        name: true,
+        role: true,
+        retailer_id: true,
+        auth_user_id: true,
+        retailer: { select: { id: true, shop_name: true, city: true } },
+      } as const;
+      // RC-226: the row already linked to this auth user wins (a phone can be staff at two
+      // shops), so a login never moves another shop's link.
+      const staffMember =
+        (await prisma.staff.findFirst({
+          where: { ...staffWhere, auth_user_id: user.id },
+          select: staffSelect,
+        })) ?? (await prisma.staff.findFirst({ where: staffWhere, select: staffSelect }));
 
       if (staffMember?.retailer) {
-        // Link the Supabase auth user to this staff member if not already linked
-        if (!staffMember.auth_user_id) {
-          // Phone-only join (no link): the verified OTP already proves the
-          // number the owner invited, so consume the pending invite here too
-          // — otherwise the owner's list shows "invite pending" forever.
+        // Link on first join; RELINK when the Supabase user was recreated (old id → every
+        // staff call 403'd forever, RC-226) — same as the retailer relink below.
+        if (staffMember.auth_user_id !== user.id) {
           await prisma.$transaction([
+            // auth_user_id is @unique: free it from any other (inactive / deleted-shop) row.
+            prisma.staff.updateMany({
+              where: { auth_user_id: user.id, id: { not: staffMember.id } },
+              data: { auth_user_id: null },
+            }),
             prisma.staff.update({
               where: { id: staffMember.id },
               data: { auth_user_id: user.id },
             }),
-            prisma.staffInvite.updateMany({
-              where: { staff_id: staffMember.id, status: 'pending' },
-              data: { status: 'used', accepted_at: new Date() },
-            }),
+            // Phone-only first join (no link): the verified OTP already proves the number the
+            // owner invited, so consume the pending invite too — otherwise the owner's list
+            // shows "invite pending" forever.
+            ...(staffMember.auth_user_id
+              ? []
+              : [
+                  prisma.staffInvite.updateMany({
+                    where: { staff_id: staffMember.id, status: 'pending' },
+                    data: { status: 'used', accepted_at: new Date() },
+                  }),
+                ]),
           ]);
         }
 
