@@ -19,6 +19,13 @@
 - **Root cause:** the API callback (`billing-addons.ts`) redirects with `success`, `failed`, `error` or `unknown`, but the page only checked `status === 'success'`; every other value got the "not sure" copy.
 - **Fix:** an `isFailed` branch: badge "Payment Failed", heading "Purchase Failed", body "did not go through, and nothing was credited. If money left your account, please contact support", details "Not credited", and a support mailto that asks to check the charge. The copy does not promise no charge, because `failed` also covers a wrong-amount payment that Razorpay captured.
 - **Proof:** new `addon-success/__tests__/page.test.tsx`: `failed` shows the failed copy and never "may already be credited" (red before); `error` and `success` unchanged.
+## RC-237 — A discarded try-on job was re-marked FAILED when its run threw
+
+- **Component:** `apps/api/src/jobs/tryon.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#45). The shopper discards a try-on while the GPU is running; the run then throws (GPU error, or the R2 save after it). The row ends FAILED instead of DISCARDED, so the audit trail and any DISCARDED-based reporting are wrong.
+- **Root cause:** `markFailed` did `prisma.tryOnJob.update({ where: { id } })` with no status guard. The success path was already guarded (`status: { not: 'DISCARDED' }`), and the queued-discard check returns before the GPU, but the catch path was not.
+- **Fix:** `markFailed` itself filters `status: { not: 'DISCARDED' }` (Prisma 5 non-unique filter on `update`), so all 6 callers are covered; the resulting P2025 (no match) is swallowed, other errors still logged.
+- **Proof:** `tryon.test.ts`: "discarded mid-run then a throw" pins the guarded `where` and that no "failed to mark" error is logged (red before). **Limits:** mocked Prisma — the P2025-on-no-match behaviour of `update` with a non-unique filter is Prisma 5 documented behaviour, not exercised against a real DB here.
 ## RC-232 — A ₹0 GST base was treated as missing, so the invoice was never made
 
 - **Component:** `apps/api/src/jobs/generate-gst-invoice.ts`.

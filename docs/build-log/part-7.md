@@ -1225,3 +1225,12 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Migrations | None. |
 | Local runs | api tsc clean; Biome 4 files clean; API full suite 263 files passed / 3 skipped, 3635 tests passed / 12 skipped. |
 | Not done | Wiped metadata on existing rows not restored. Read-then-write merge has no row lock. |
+## 2026-11-29 — RC-237: try-on DISCARDED stays DISCARDED; tag-product dead imports (bug hunt #45, #47)
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt 2026-11-28 #45 and #47 (owner approved). |
+| Fix | `jobs/tryon.ts` `markFailed`: `where { id, status: { not: 'DISCARDED' } }`, P2025 not logged (RC-237). `jobs/tag-product.ts`: removed `fetchImageBuffer`, `uploadBuffer`, `classifyColorTone`, `pickContrastBackground`, `bumpPhotoUrlVersion`, `preserveOriginalPhoto` imports + stale bg-removal comment (#47, no behaviour change). Branch `fix/api-jobs-p2`. |
+| Tests | `tryon.test.ts` +1. |
+| Migrations | None. |
+| Local runs | api tsc clean; Biome 3 files clean; API full suite 264 files / 3636 tests passed (12 skipped). |
