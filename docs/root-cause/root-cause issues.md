@@ -12,6 +12,14 @@
 
 > **Split 2026-09-26:** this file grew past the 150k-char doc limit. RC-030 and older now live in [`root-cause issues (part 2, RC-030 and older).md`](./root-cause%20issues%20%28part%202%2C%20RC-030%20and%20older%29.md). Same tracker, same rules (see `README.md`) — split only, no content changed or dropped.
 
+## RC-220 — SIGTERM/SIGINT never stopped the API
+
+- **Component:** `packages/db/src/client.ts`, `apps/api/src/index.ts`, `apps/api/src/jobs/index.ts`, `apps/api/src/lib/graceful-shutdown.ts` (new).
+- **Symptom:** found in the 2026-11-28 bug hunt (#22). On a Railway redeploy the old container kept answering requests and pulling BullMQ jobs until SIGKILL, with Prisma already disconnected under it. Ctrl+C did not stop the dev API, or any script importing `@kanchuki/db`.
+- **Root cause:** the only signal handling lived in the db library: `process.on('SIGTERM'|'SIGINT')` calling `$disconnect()`. Registering any listener cancels Node's default exit-on-signal, and nothing closed Fastify, the workers or Redis, or exited. In the container node runs as PID 1 (`CMD node …`), where the kernel never applies a default signal action anyway. The workers were locals inside `startWorkers()`, so nothing could close them.
+- **Fix:** the library no longer owns signals; it exports `disconnectPrisma()` (primary, replica, purge). `jobs/index.ts` keeps every worker in a module array right after creation and exports `stopWorkers()` (`worker.close()`: stop pulling, wait for active jobs). `registerShutdown` (`process.once` on both signals) runs `server.close()` + `stopWorkers()`, then `getRedis().quit()` + `disconnectPrisma()`, then exits 0. Failed steps don't block the rest; a 25 s `unref` timer forces exit 1. A second Ctrl+C falls through to Node's default kill.
+- **Proof:** `graceful-shutdown.test.ts` (8): both signals run the stages in order and exit 0; a failing step doesn't block, a second signal doesn't re-run; a hung step → exit 1 at the grace period; source pins: db has no signal listener, every `new Worker` is in `workers.push`, the API wires all four steps. Red on the old code (module missing, pins fail). **Limits:** no real-process signal test (Windows dev box); the real drain is capped by Railway's SIGTERM→SIGKILL window (owner setting, not changed); jobs longer than 25 s are killed and re-run via BullMQ's stalled check (refund backups exist); Sentry isn't flushed before exit.
+
 ## RC-185 — My Style hid a saved palette whenever the feed failed
 
 - **Component:** `apps/web/src/app/(shopper)/my-style/page.tsx`, `apps/api/src/routes/public/public-my-style.ts`.

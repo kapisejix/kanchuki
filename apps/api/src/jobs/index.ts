@@ -197,6 +197,13 @@ export { addGenerateGstInvoiceJob };
 
 // ─── Workers ─────────────────────────────────────────────────────
 
+// RC-220: kept so shutdown can close them. close() stops pulling new jobs and waits for active ones.
+const workers: Worker[] = [];
+
+export async function stopWorkers(): Promise<void> {
+  await Promise.allSettled(workers.map((w) => w.close()));
+}
+
 export async function startWorkers(): Promise<void> {
   const redis = getRedis();
 
@@ -354,6 +361,18 @@ export async function startWorkers(): Promise<void> {
       }
     },
     { connection: redis, concurrency: 1 },
+  );
+
+  workers.push(
+    taggingWorker,
+    embeddingWorker,
+    studioShootWorker,
+    promoVideoWorker,
+    tryOnWorker,
+    myStyleAnalyzeWorker,
+    pushWorker,
+    catalogSyncWorker,
+    maintenanceWorker,
   );
 
   // Every cron below goes through addCron so the prune at the end of this function can tell a
