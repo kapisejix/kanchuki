@@ -59,6 +59,14 @@
 - **Fix:** new `prisma/seed-guard.ts` `assertSeedTargetIsLocal(env)`: throws if `NODE_ENV=production`, if `DATABASE_URL` is missing or unparseable, or if its host is not one of `localhost`, `127.0.0.1`, `[::1]`, `postgres`, `db` (docker-compose). Called as the first statement of `main()`, before any delete. No override env var on purpose.
 - **Proof:** `prisma/seed-guard.test.ts` (12): allows the 5 local hosts; refuses Supabase pooler/direct, Railway internal and `localhost.evil.com`; refuses production even on localhost; refuses missing/bad URL; reads `seed.ts` source and asserts the guard call comes before the first `.deleteMany(`. The seed itself was never run. **Limits:** a remote DB tunnelled to `localhost` (SSH/`railway connect`) still passes.
 
+## RC-201 — GST periods, invoice FY and invoice date used server time, not IST
+
+- **Component:** `apps/api/src/routes/admin/admin-gst.ts`, `apps/api/src/routes/growth/growth-gst.ts`, `apps/api/src/lib/gst-invoice-number.ts` (`getFinancialYear`), `apps/api/src/jobs/generate-gst-invoice.ts` (`formatInvoiceDate`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#15). A payment at 02:00 IST on 1 Apr got an invoice number from the old FY (`KAN/25-26/…`), showed in the March GST report, and its PDF was dated 31 Mar. The same applied to every month boundary in the admin and retailer GST summary, monthly, and transactions views.
+- **Root cause:** every GST date calculation used server-local `Date` methods (`new Date(y, m, 1)`, `getMonth()`, `getFullYear()`, `toLocaleDateString` with no `timeZone`). Railway sets no TZ, so the server runs on UTC, and IST dates between 00:00 and 05:30 landed on the previous day. Tests passed because dev machines run in IST.
+- **Fix:** new `lib/ist.ts` with `istParts(date)` (IST year and month) and `istRange(year, month?)` (half-open IST month or year window). All five admin and retailer range builders, the default year, and the monthly bucketing use it. `getFinancialYear` uses `istParts`, and the invoice date is formatted with `timeZone: 'Asia/Kolkata'`.
+- **Proof:** tests pin `process.env.TZ = 'UTC'`: `ist.test.ts`, `gst-invoice-number.test.ts` (02:00 IST 1 Apr → `26-27`), `addon-gst-reports.test.ts` (admin + retailer summary bounds and monthly bucket), `generate-gst-invoice.test.ts` (PDF date `1 Apr 2026`). They fail on the old code. **Limits:** invoices already issued with a wrong FY number or date are not renumbered (they are legal documents; owner decides). Non-GST local-time code (quota periods, commission periods, admin plan/retailer month starts) was not changed.
+
 ## RC-196 — Deletion Vault snapshots never landed
 
 - **Component:** `packages/db/src/vault.ts` (`vaultDelete`, `getVaultClient`).

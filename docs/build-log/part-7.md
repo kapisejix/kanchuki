@@ -1138,3 +1138,13 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Migrations | None. |
 | Local runs | db vitest 3 files passed / 1 skipped (32 tests); db tsc 0; guard file strict tsc 0; Biome clean on new files (12 pre-existing `console.log` warnings in seed.ts). |
 | Not done | Remote DB tunnelled to localhost still passes the host check. |
+## 2026-11-28 — RC-201: GST periods, invoice FY and invoice date in IST
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt #15. Every GST date calc used server-local time; Railway runs UTC, so a 02:00 IST 1 Apr payment got the old FY invoice number, landed in the March report, and the PDF said 31 Mar. Dev machines run IST, so tests never saw it. |
+| Fix | New `apps/api/src/lib/ist.ts` (`IST_OFFSET_MS`, `IST_TIME_ZONE`, `istParts`, `istRange`). Admin `admin-gst.ts` (3 range builders, default year, monthly bucket) and retailer `growth-gst.ts` (2 range builders, default year, monthly bucket) use it; `getFinancialYear` uses `istParts`; `formatInvoiceDate` adds `timeZone: 'Asia/Kolkata'`. Branch `fix/gst-ist-timezone` off main. Retailer `growth-gst.ts` was not in the bug-hunt row but has the same bug, so it is included. |
+| Tests | All pin `process.env.TZ = 'UTC'`: new `lib/ist.test.ts` (6), `gst-invoice-number.test.ts` +2, `addon-gst-reports.test.ts` +4 (admin + retailer summary bounds, monthly bucket) and one existing assertion moved from local `new Date(2026, 10, 1)` to explicit instants, `generate-gst-invoice.test.ts` +1 (PDF date `1 Apr 2026`). The new cases are red on old code. |
+| Migrations | None. |
+| Local runs | API tsc 0 errors; API vitest 264 files passed / 3 skipped; Biome clean on the 9 touched files. |
+| Not done | Already-issued invoices with wrong FY number/date not renumbered (legal docs, owner). Other local-time code left: `quota.ts` periods, `admin-commission.ts` period keys, `billing-addons.ts:318`, `admin-plans.ts:644`, `admin-retailers-list.ts:16`; three private IST offset copies (commission, referral-accrue, post-schedule-builder) not folded in. |
