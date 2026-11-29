@@ -19,6 +19,14 @@
 - **Root cause:** 099 and 119 (and the tables added around them) left RLS out on purpose, because zero-policy RLS broke the pooled Prisma read path; RLS was later switched on by hand in the live project. 136 then added the `backend_roles_full_access` policy on exactly these tables, which removed that reason, but nobody added the ENABLE to a migration. `try_on_jobs` lost RLS a different way: enabled in 003/010, dropped in 082, recreated in 119 without it. The RC-030 test only read the literal `ALTER TABLE x ENABLE …` form and "enabled anywhere in history", so it saw neither gap.
 - **Fix:** migration `173_rls_migrations_catchup` enables RLS on the 38 tables in one idempotent DO loop (ENABLE is a no-op when on; a missing table raises a WARNING). No policies (136 has them), no FORCE. The owner applies it; on prod, which is already live, it is marked with `prisma migrate resolve --applied`.
 - **Proof:** `apps/api/src/lib/rls-migrations.test.ts`: for every table created by a migration, the last ENABLE (literal or FOREACH/`EXECUTE format` loop) must be at or after its last CREATE TABLE. Red before 173 (exactly the 38), green after. `purge-rls-policy.test.ts` now reads loop-form enables and counts later `backend_roles_full_access` policies (136 and the per-feature migrations); its new pin fails without 173. **Limits:** static parse only; live state not re-checked this session (Supabase MCP unreachable); migration not run anywhere.
+## RC-196 — Deletion Vault snapshots never landed
+
+- **Component:** `packages/db/src/vault.ts` (`vaultDelete`, `getVaultClient`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#3, #4). Matches the "vault broken" note from the 2026-11-21 R2 incident. Hard deletes left no vault copy; only `[vault] write failed` in logs.
+- **Root cause:** (#3) Prisma `create` on Postgres is `INSERT … RETURNING`; RETURNING needs SELECT, and the vault role is INSERT-only by design, so every write was denied and the catch only logged it. (#4) `_initAttempted = true` was set before the awaited dynamic import, so concurrent first callers (e.g. `Promise.all` of snapshots in a retailer delete) got `null` and silently skipped.
+- **Fix:** `createMany` (plain INSERT; `id` is a client-side cuid) and one shared init promise that every caller awaits.
+- **Proof:** `vault-write.test.ts`: 3 concurrent cold calls → 1 client, 3 `createMany`, 0 `create`; fails on the old code. **Limits:** mocked client; live vault grant not verified (separate Railway Postgres); the admin vault read page uses SELECT and still needs a read-capable role.
+
 ## RC-195 — A deactivated Super Admin's team token still unlocked /v1/team
 
 - **Component:** `apps/api/src/routes/admin-auth.ts` (`verifyAdminSession`), caller `routes/team/team-helpers.ts` (`teamAuthPreHandler`).
@@ -34,14 +42,6 @@
 - **Root cause:** `trustProxy: true` trusts every hop, so `request.ip` is the leftmost XFF entry, which the client controls.
 - **Fix:** prod `trustProxy: 1`: trust only Railway's edge, the one proxy in front (api.kanchuki.app CNAMEs to `*.up.railway.app`, no CDN). Add a hop if a CDN is ever put in front.
 - **Proof:** `admin-role-escalation.test.ts` "trustProxy hop count": Fastify with `trustProxy: 1` returns the rightmost entry, ignoring the spoofed leftmost one. **Limits:** hop count assumed from DNS; confirm after deploy that the office IP still passes the allowlist.
-## RC-196 — Deletion Vault snapshots never landed
-
-- **Component:** `packages/db/src/vault.ts` (`vaultDelete`, `getVaultClient`).
-- **Symptom:** found in the 2026-11-28 bug hunt (#3, #4). Matches the "vault broken" note from the 2026-11-21 R2 incident. Hard deletes left no vault copy; only `[vault] write failed` in logs.
-- **Root cause:** (#3) Prisma `create` on Postgres is `INSERT … RETURNING`; RETURNING needs SELECT, and the vault role is INSERT-only by design, so every write was denied and the catch only logged it. (#4) `_initAttempted = true` was set before the awaited dynamic import, so concurrent first callers (e.g. `Promise.all` of snapshots in a retailer delete) got `null` and silently skipped.
-- **Fix:** `createMany` (plain INSERT; `id` is a client-side cuid) and one shared init promise that every caller awaits.
-- **Proof:** `vault-write.test.ts`: 3 concurrent cold calls → 1 client, 3 `createMany`, 0 `create`; fails on the old code. **Limits:** mocked client; live vault grant not verified (separate Railway Postgres); the admin vault read page uses SELECT and still needs a read-capable role.
-
 ## RC-185 — My Style hid a saved palette whenever the feed failed
 
 - **Component:** `apps/web/src/app/(shopper)/my-style/page.tsx`, `apps/api/src/routes/public/public-my-style.ts`.
