@@ -12,6 +12,14 @@
 
 > **Split 2026-09-26:** this file grew past the 150k-char doc limit. RC-030 and older now live in [`root-cause issues (part 2, RC-030 and older).md`](./root-cause%20issues%20%28part%202%2C%20RC-030%20and%20older%29.md). Same tracker, same rules (see `README.md`) — split only, no content changed or dropped.
 
+## RC-219 — AI fetches could hang a worker slot until restart
+
+- **Component:** `packages/ai/src/safe-fetch.ts`, `packages/ai/src/providers.ts` (Gemini), `apps/api/src/lib/fal-video.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#25/#26). A server that sent headers and then dripped the body held a tag-product (concurrency 3) or try-on save (concurrency 2) worker slot until restart. A Gemini call that hung after Claude/OpenAI failover meant `runWithFailover` never returned and AI_TAGGING stalled.
+- **Root cause:** `ssrfSafeFetch` used an `AbortController` timer and cleared it in `finally` once `fetch` resolved, i.e. at headers; `readCappedBuffer` then read the body with no deadline. Every caller of the pair inherited the gap. The Gemini adapter was a bare REST `fetch` with no signal; RC-079 bounded only the Claude/OpenAI SDK clients.
+- **Fix:** one `init?.signal ?? AbortSignal.timeout(timeoutMs)` per `ssrfSafeFetch` call, passed to every redirect hop and left alive for the body (undici errors the body stream on abort). Default 60 s total (was 15 s to headers only), new optional `timeoutMs`; fal-video's 100 MB clip passes 120 s. A caller signal is no longer silently overwritten. Gemini `fetch` gets `signal: AbortSignal.timeout(SDK_TIMEOUT_MS)`, covering `res.json()` too. Swept every other bare `fetch(` in packages/ai, api lib and jobs: all already bounded (`AbortSignal.timeout`, the `fetchWithTimeout` shadow, catalog-sync's run signal, or a whole-op race).
+- **Proof:** `safe-fetch.test.ts` +2 (slow-drip body aborts at a 50 ms deadline; 60 s default + caller signal wins), `providers.test.ts` +1 (Gemini fetch gets the 60 s signal); all red on the old code (drip test hung to the vitest timeout). `fal-video-billing.test.ts` pin updated for the new arg. **Limits:** deadline is total, not idle; a legit download slower than 60 s (25 MB at < 0.4 MB/s) now fails instead of finishing.
+
 ## RC-185 — My Style hid a saved palette whenever the feed failed
 
 - **Component:** `apps/web/src/app/(shopper)/my-style/page.tsx`, `apps/api/src/routes/public/public-my-style.ts`.
