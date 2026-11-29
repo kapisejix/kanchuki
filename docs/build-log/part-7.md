@@ -1188,3 +1188,12 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Migrations | None. |
 | Overlap | PR #382 rewrites `billing-addons.ts`; trial merge clean, and its callback/webhook compare against stored `amount_inr`, so the gross charge stays consistent. |
 | Not done | Not browser/device tested. Add-ons now cost 18% more for retailers (owner decision). |
+## 2026-11-29 — RC-238: add-on failed page copy (bug hunt #48)
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt 2026-11-28 #48 (owner approved). `status=failed` showed "may already be credited". |
+| Fix | `apps/web/src/app/billing/addon-success/page.tsx`: `isFailed` branch with failed copy + own support mailto. Branch `fix/addon-success-failed-copy`. |
+| Tests | New `addon-success/__tests__/page.test.tsx` (3). |
+| Migrations | None. |
+| Local runs | web tsc clean, eslint clean on the page, Biome clean; web full suite 94 files / 912 tests. |
