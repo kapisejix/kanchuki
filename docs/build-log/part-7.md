@@ -1249,3 +1249,11 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Change | Shared `isCompressExcluded` (posters + `-original` photos) for cron and script; `clientForKey` rebuilds Claude/OpenAI/embedder clients on key change, R2 credentials expire after 30 s; heavy maintenance jobs on `kanchuki-maintenance-heavy` with their own worker. |
 | Tests | API compress +2 keys, heavy-queue source pins (5); ai providers +2, embedder +1, r2-credentials +1 (red first). |
 | Follow-up | Admin backup/data S3 clients read env, not vault. Owner: nothing to configure; first boot prunes moved repeatables. |
+### 2026-11-29 — Graceful shutdown (bug hunt #22, RC-220)
+
+| Item | Detail |
+|---|---|
+| Branch / PR | `fix/sigterm-shutdown` → main, PR pending, not merged, not deployed. |
+| Change | db signal listeners removed, `disconnectPrisma()` exported; `stopWorkers()`; new `lib/graceful-shutdown.ts` (drain → release → exit 0, 25 s grace → exit 1) wired in `index.ts`. |
+| Tests | `graceful-shutdown.test.ts` 8 (red first). |
+| Owner | Check Railway draining time (SIGTERM→SIGKILL); ~30 s lets the 25 s drain finish. |
