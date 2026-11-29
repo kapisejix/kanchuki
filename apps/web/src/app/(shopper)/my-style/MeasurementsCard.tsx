@@ -300,7 +300,7 @@ export function MeasurementsCard({
           Custom measurements
         </summary>
         <p className="text-xs text-heliotrope-500 mt-1">
-          In inches. With bust, waist or hip saved, we work out your size from each product's chart.
+          In inches. With bust, waist or hip saved, we work out your size from each product&apos;s chart.
         </p>
         <div className="grid grid-cols-2 gap-3 mt-3">
           <div className="col-span-2">
