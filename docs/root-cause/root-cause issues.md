@@ -34,6 +34,22 @@
 - **Root cause:** 099 and 119 (and the tables added around them) left RLS out on purpose, because zero-policy RLS broke the pooled Prisma read path; RLS was later switched on by hand in the live project. 136 then added the `backend_roles_full_access` policy on exactly these tables, which removed that reason, but nobody added the ENABLE to a migration. `try_on_jobs` lost RLS a different way: enabled in 003/010, dropped in 082, recreated in 119 without it. The RC-030 test only read the literal `ALTER TABLE x ENABLE …` form and "enabled anywhere in history", so it saw neither gap.
 - **Fix:** migration `173_rls_migrations_catchup` enables RLS on the 38 tables in one idempotent DO loop (ENABLE is a no-op when on; a missing table raises a WARNING). No policies (136 has them), no FORCE. The owner applies it; on prod, which is already live, it is marked with `prisma migrate resolve --applied`.
 - **Proof:** `apps/api/src/lib/rls-migrations.test.ts`: for every table created by a migration, the last ENABLE (literal or FOREACH/`EXECUTE format` loop) must be at or after its last CREATE TABLE. Red before 173 (exactly the 38), green after. `purge-rls-policy.test.ts` now reads loop-form enables and counts later `backend_roles_full_access` policies (136 and the per-feature migrations); its new pin fails without 173. **Limits:** static parse only; live state not re-checked this session (Supabase MCP unreachable); migration not run anywhere.
+## RC-230 — Tag job charged AI quota for a trashed or purged product
+
+- **Component:** `apps/api/src/jobs/tag-product.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (batch 4). A product trashed after its tagging job was enqueued still cost the retailer AI credits and got tags written to the trashed row. A purged one made the final `product.update` throw P2025, the catch rethrew, and every BullMQ retry reserved quota and paid for the vision call again.
+- **Root cause:** `handleTagProduct` reserved quota and called `tagProductImageUrls` before it read the product, and that read was `findUnique({ id })` with no retailer or `deleted_at` scope. Embedding and catalog-sync already skip deleted rows; tagging did not.
+- **Fix:** the product read is now the first step: `findFirst({ where: { id, retailer_id, deleted_at: null } })`. No row → return: no quota, no AI call, no write, no throw (so no retry). The same row still feeds the never-clobber rules.
+- **Proof:** `tag-product.test.ts` "skips a trashed or missing product before reserving quota or calling the tagger" (retailer plan read, settle, tagger, product/photo writes, embedding all not called). **Limits:** mocked Prisma; a product trashed *during* the vision call is still tagged (the call is already paid by then).
+
+## RC-229 — A re-tag wiped Product.metadata (translations, dummy flags)
+
+- **Component:** `apps/api/src/jobs/tag-product.ts`, `apps/api/src/routes/products/products-crud.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (batch 4). When the tagger saw a design number, the product lost `metadata.translations` (growth-translate) and any `metadata.dummy` flag.
+- **Root cause:** both writers set `metadata` to a new object instead of merging: tag-product wrote `{ design_number, is_catalog_image }`, products `PUT /:id` wrote the client's object as-is (latent: no client sends metadata today). `growth-translate.ts` already merged correctly.
+- **Fix:** both shallow-merge onto the stored object (`existing.metadata` in PUT; `metadata` added to tag-product's `current` select). Sent keys win; nested objects are replaced, not deep-merged.
+- **Proof:** `tag-product.test.ts` "merges design_number into existing metadata instead of replacing it"; `products-size-chart.test.ts` "metadata on update" (merge, no prior metadata, not sent → untouched). **Limits:** mocked Prisma; read-then-write, so a translate running at the same instant can still lose a key (no row lock). Rows already wiped are not restored.
+
 ## RC-226 — Staff never relinked after a Supabase user was recreated
 
 - **Component:** `apps/api/src/routes/auth.ts` (staff login detection).

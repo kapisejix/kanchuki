@@ -1215,3 +1215,13 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Change | `productProfile` takes `audience`; products-studio GET/POST, promo-video and studio-shoot job selects load it; prompt demographic uses it. |
 | Tests | shared +6, API +4 (red first). |
 | Follow-up | Mobile `ProductStudioModal` demographic filter (SDK-58 base). Merge note: studio-shoot job select also touched by #395. |
+## 2026-11-29 — RC-229/RC-230: Product.metadata merge + tag-product trashed guard
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt 2026-11-28 batch 4 (owner approved). Tag job with a visible design number replaced `Product.metadata` (wiped translations + dummy flags); products PUT did the same (latent). Tag job paid quota + vision call before checking the product existed / was not trashed; purged product → P2025 → retries paid again. |
+| Fix | `jobs/tag-product.ts`: product read moved to the top as `findFirst({ id, retailer_id, deleted_at: null })`, null → return; `metadata` selected and merged under design_number. `routes/products/products-crud.ts` PUT: metadata shallow-merged onto `existing.metadata`. Branch `fix/product-metadata-merge`. |
+| Tests | `tag-product.test.ts`: mock `findUnique` → `findFirst`; + merge test, + trashed/missing skip test. `products-size-chart.test.ts`: + 3 "metadata on update" tests. Red before fix, green after. |
+| Migrations | None. |
+| Local runs | api tsc clean; Biome 4 files clean; API full suite 263 files passed / 3 skipped, 3635 tests passed / 12 skipped. |
+| Not done | Wiped metadata on existing rows not restored. Read-then-write merge has no row lock. |

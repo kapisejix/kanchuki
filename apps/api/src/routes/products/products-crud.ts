@@ -304,7 +304,15 @@ export const productsCrudRoutes: FastifyPluginAsync = async (server) => {
       updated = await prisma.product.update({
         where: { id },
         data: {
-          metadata: metadata !== undefined ? (metadata as Prisma.InputJsonValue) : undefined,
+          // RC-229: shallow-merge onto the stored object — a replace would wipe
+          // metadata.translations (growth-translate) and the dummy flags.
+          metadata:
+            metadata !== undefined
+              ? ({
+                  ...((existing.metadata as Prisma.JsonObject | null) ?? {}),
+                  ...metadata,
+                } as Prisma.InputJsonValue)
+              : undefined,
           ...rest,
           ...sizeChartData(size_chart),
           ...normalizeAudience(audience, kids_age_group, existing.audience),

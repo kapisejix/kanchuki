@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockUpdateManyPhoto = vi.fn();
 const mockUpdateProduct = vi.fn();
-const mockFindUniqueProduct = vi.fn();
+const mockFindFirstProduct = vi.fn();
 const mockCountProduct = vi.fn();
 const mockTagProductImageUrls = vi.fn();
 const mockAddEmbeddingJob = vi.fn();
@@ -26,7 +26,7 @@ vi.mock('@kanchuki/db', () => ({
     colorFamily: { findMany: mockFindManyColorFamily },
     product: {
       update: mockUpdateProduct,
-      findUnique: mockFindUniqueProduct,
+      findFirst: mockFindFirstProduct,
       count: mockCountProduct,
     },
     retailer: { findUniqueOrThrow: mockFindUniqueOrThrowRetailer },
@@ -109,7 +109,7 @@ beforeEach(() => {
   mockFindManyColorFamily.mockReset().mockResolvedValue([{ name: 'pink', aliases: ['gulabi'] }]);
   mockUpdateManyPhoto.mockReset().mockResolvedValue({ count: 1 });
   mockUpdateProduct.mockReset().mockResolvedValue({});
-  mockFindUniqueProduct.mockReset().mockResolvedValue({
+  mockFindFirstProduct.mockReset().mockResolvedValue({
     name: null,
     sku: null,
     description: null,
@@ -183,8 +183,49 @@ describe('handleTagProduct', () => {
     });
   });
 
+  // RC-229: a re-tag merges design_number into metadata — never wipes translations/dummy flags.
+  it('merges design_number into existing metadata instead of replacing it', async () => {
+    mockFindFirstProduct.mockResolvedValue({
+      name: null,
+      sku: null,
+      description: null,
+      subtype: null,
+      metadata: { translations: { hi: { name: 'गुलाबी कुर्ती' } }, dummy: true },
+    });
+    mockTagProductImageUrls.mockResolvedValue({ ...fakeTags, design_number_visible: 'DN-2201' });
+
+    await handleTagProduct(baseData);
+
+    expect(mockUpdateProduct.mock.calls[0]?.[0].data.metadata).toEqual({
+      translations: { hi: { name: 'गुलाबी कुर्ती' } },
+      dummy: true,
+      design_number: 'DN-2201',
+      is_catalog_image: false,
+    });
+  });
+
+  // RC-230: a product trashed/purged after enqueue costs no quota, no AI call, no write, no retry.
+  it('skips a trashed or missing product before reserving quota or calling the tagger', async () => {
+    mockFindFirstProduct.mockResolvedValue(null);
+    mockTagProductImageUrls.mockResolvedValue(fakeTags);
+
+    await expect(handleTagProduct(baseData)).resolves.toBeUndefined();
+
+    expect(mockFindFirstProduct).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'prod_1', retailer_id: 'retailer_1', deleted_at: null },
+      }),
+    );
+    expect(mockFindUniqueOrThrowRetailer).not.toHaveBeenCalled(); // quota reserve never ran
+    expect(mockSettle).not.toHaveBeenCalled();
+    expect(mockTagProductImageUrls).not.toHaveBeenCalled();
+    expect(mockUpdateProduct).not.toHaveBeenCalled();
+    expect(mockUpdateManyPhoto).not.toHaveBeenCalled();
+    expect(mockAddEmbeddingJob).not.toHaveBeenCalled();
+  });
+
   it('RC-218: keeps existing metadata keys when writing design_number', async () => {
-    mockFindUniqueProduct.mockResolvedValue({
+    mockFindFirstProduct.mockResolvedValue({
       name: null,
       sku: null,
       description: null,
@@ -222,7 +263,7 @@ describe('handleTagProduct', () => {
   });
 
   it('never overwrites a retailer-edited name/sku/description/subtype on re-tag', async () => {
-    mockFindUniqueProduct.mockResolvedValue({
+    mockFindFirstProduct.mockResolvedValue({
       name: 'Retailer Custom Name',
       sku: 'CUSTOM-1',
       description: 'Retailer written description',
@@ -242,7 +283,7 @@ describe('handleTagProduct', () => {
   });
 
   it('fills occasions from the tags while the product has none', async () => {
-    mockFindUniqueProduct.mockResolvedValue({ name: null, sku: null, occasions: [] });
+    mockFindFirstProduct.mockResolvedValue({ name: null, sku: null, occasions: [] });
     mockTagProductImageUrls.mockResolvedValue({ ...fakeTags, occasions: ['Wedding', 'Festive'] });
 
     await handleTagProduct(baseData);
@@ -251,7 +292,7 @@ describe('handleTagProduct', () => {
   });
 
   it('fills audience + age band while the product has none', async () => {
-    mockFindUniqueProduct.mockResolvedValue({
+    mockFindFirstProduct.mockResolvedValue({
       name: null,
       sku: null,
       audience: null,
@@ -272,7 +313,7 @@ describe('handleTagProduct', () => {
   });
 
   it('never overwrites a retailer-set audience on re-tag', async () => {
-    mockFindUniqueProduct.mockResolvedValue({
+    mockFindFirstProduct.mockResolvedValue({
       name: null,
       sku: null,
       audience: 'MEN',
@@ -292,7 +333,7 @@ describe('handleTagProduct', () => {
   });
 
   it('fills only the age band when the retailer set a kids audience but no age', async () => {
-    mockFindUniqueProduct.mockResolvedValue({
+    mockFindFirstProduct.mockResolvedValue({
       name: null,
       sku: null,
       audience: 'BOYS',
@@ -312,7 +353,7 @@ describe('handleTagProduct', () => {
   });
 
   it('writes no audience when the tagger abstains', async () => {
-    mockFindUniqueProduct.mockResolvedValue({ name: null, sku: null, audience: null });
+    mockFindFirstProduct.mockResolvedValue({ name: null, sku: null, audience: null });
     mockTagProductImageUrls.mockResolvedValue({ ...fakeTags, audience: null });
 
     await handleTagProduct(baseData);
@@ -321,7 +362,7 @@ describe('handleTagProduct', () => {
   });
 
   it('keeps no age band when the tagged audience is an adult one', async () => {
-    mockFindUniqueProduct.mockResolvedValue({ name: null, sku: null, audience: null });
+    mockFindFirstProduct.mockResolvedValue({ name: null, sku: null, audience: null });
     mockTagProductImageUrls.mockResolvedValue({
       ...fakeTags,
       audience: 'WOMEN',
@@ -337,7 +378,7 @@ describe('handleTagProduct', () => {
   });
 
   it('never overwrites existing occasions on re-tag', async () => {
-    mockFindUniqueProduct.mockResolvedValue({ name: null, sku: null, occasions: ['Casual'] });
+    mockFindFirstProduct.mockResolvedValue({ name: null, sku: null, occasions: ['Casual'] });
     mockTagProductImageUrls.mockResolvedValue({ ...fakeTags, occasions: ['Wedding'] });
 
     await handleTagProduct(baseData);
@@ -346,7 +387,7 @@ describe('handleTagProduct', () => {
   });
 
   it('leaves occasions alone when the tagger returns none', async () => {
-    mockFindUniqueProduct.mockResolvedValue({ name: null, sku: null, occasions: [] });
+    mockFindFirstProduct.mockResolvedValue({ name: null, sku: null, occasions: [] });
     mockTagProductImageUrls.mockResolvedValue({ ...fakeTags, occasions: [] });
 
     await handleTagProduct(baseData);
@@ -355,7 +396,7 @@ describe('handleTagProduct', () => {
   });
 
   it('never overwrites retailer-picked styles/fabrics on re-tag', async () => {
-    mockFindUniqueProduct.mockResolvedValue({
+    mockFindFirstProduct.mockResolvedValue({
       name: null,
       sku: null,
       description: null,
@@ -376,7 +417,7 @@ describe('handleTagProduct', () => {
   });
 
   it('never overwrites retailer-picked styles on re-tag even when AI returns more', async () => {
-    mockFindUniqueProduct.mockResolvedValue({
+    mockFindFirstProduct.mockResolvedValue({
       name: null,
       sku: null,
       description: null,
