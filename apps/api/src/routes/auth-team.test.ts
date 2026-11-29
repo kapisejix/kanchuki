@@ -40,7 +40,7 @@ vi.mock('@kanchuki/db', () => ({
     // tests don't log a spurious "Failed to seed ..." error per run.
     defaultProductCategory: { findMany: vi.fn().mockResolvedValue([]) },
     defaultProductAttribute: { findMany: vi.fn().mockResolvedValue([]) },
-    staff: { findFirst: mockStaffFindFirst, update: mockStaffUpdate },
+    staff: { findFirst: mockStaffFindFirst, update: mockStaffUpdate, updateMany: vi.fn() },
     staffInvite: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     $transaction: vi.fn().mockResolvedValue([]),
     teamMember: { findFirst: mockTeamMemberFindFirst },

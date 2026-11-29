@@ -1,4 +1,5 @@
 import { PrismaClient, type ProductStatus } from '@prisma/client';
+import { assertSeedTargetIsLocal } from './seed-guard';
 
 const prisma = new PrismaClient();
 
@@ -29,6 +30,7 @@ function placeholderUrl(category: string, color: string, idx: number): string {
 // ── Main Seed ──────────────────────────────────────────────────────
 
 async function main() {
+  assertSeedTargetIsLocal(); // RC-209: never wipe a shared/prod database
   console.log('🌱 Seeding database...\n');
 
   // Clean existing data (reverse dependency order for FK safety)
