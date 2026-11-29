@@ -21,7 +21,8 @@ export function formatPriceRange(
   max: number | null | undefined,
 ): string {
   if (!min && !max) return 'Price on request';
-  if (!max || min === max) return formatPrice(min);
+  // RC-236: one side missing → show the side that is there (never "— – ₹699/-").
+  if (!min || !max || min === max) return formatPrice(min || max);
   // Range: one trailing /- on the final amount reads best (₹499 – ₹699/-).
   return `${formatPrice(min).replace(/\/-$/, '')} – ${formatPrice(max)}`;
 }
@@ -45,13 +46,16 @@ export function paiseToRupees(paise: number): number {
 
 // ─── Search / Query Utils ─────────────────────────────────────────
 
+// RC-235: one alternation, one pass — a sequential replace re-translated its own output
+// ("pooja" → "festive pooja" → "festive occasion pooja").
+const HINDI_TERM_RE = new RegExp(`\\b(?:${Object.keys(HINDI_TO_ENGLISH).join('|')})\\b`, 'g');
+
 /** Normalize Hindi/transliterated query terms to English equivalents */
 export function normalizeSearchQuery(query: string): string {
-  let normalized = query.toLowerCase().trim();
-  for (const [hindi, english] of Object.entries(HINDI_TO_ENGLISH)) {
-    normalized = normalized.replace(new RegExp(`\\b${hindi}\\b`, 'gi'), english);
-  }
-  return normalized;
+  return query
+    .toLowerCase()
+    .trim()
+    .replace(HINDI_TERM_RE, (w) => HINDI_TO_ENGLISH[w] ?? w);
 }
 
 /** Extract budget filter from natural language query */
@@ -62,18 +66,28 @@ export function extractBudgetFromQuery(query: string): {
   const lower = query.toLowerCase();
 
   // Match "under ₹2500", "below 2500", "less than 2500"
-  const underMatch = lower.match(/(?:under|below|less than|upto|up to)\s*[₹rs]?\s*(\d[\d,]*)/i);
+  // RC-234: currency is "₹" or a whole-word "rs"/"rs." — `[₹rs]?` was one character.
+  const underMatch = lower.match(
+    /(?:under|below|less than|upto|up to)\s*(?:₹|\brs\.?)?\s*(\d[\d,]*)/i,
+  );
   if (underMatch?.[1]) {
     const max = Number.parseInt(underMatch[1].replace(/,/g, ''));
     return { min: null, max: rupeesToPaise(max) };
   }
 
   // Match "₹1000 to ₹3000", "1000-3000"
-  const rangeMatch = lower.match(/[₹rs]?\s*(\d[\d,]*)\s*(?:to|-)\s*[₹rs]?\s*(\d[\d,]*)/i);
-  if (rangeMatch?.[1] && rangeMatch[2]) {
-    const min = Number.parseInt(rangeMatch[1].replace(/,/g, ''));
-    const max = Number.parseInt(rangeMatch[2].replace(/,/g, ''));
-    return { min: rupeesToPaise(min), max: rupeesToPaise(max) };
+  const rangeMatch = lower.match(
+    /(₹|\brs\.?)?\s*(\d[\d,]*)\s*(?:to|-)\s*(?:₹|\brs\.?)?\s*(\d[\d,]*)/i,
+  );
+  if (rangeMatch?.[2] && rangeMatch[3]) {
+    const min = Number.parseInt(rangeMatch[2].replace(/,/g, ''));
+    const max = Number.parseInt(rangeMatch[3].replace(/,/g, ''));
+    // RC-234: a bare "5-6" / "38-40" is an age or size, not a budget. Without a ₹/rs
+    // marker, only treat it as money when both ends are ≥ ₹100.
+    // ponytail: ₹100 floor is a heuristic; a bare "50-99" budget is lost — needs a ₹/rs marker.
+    if (rangeMatch[1] || (min >= 100 && max >= 100)) {
+      return { min: rupeesToPaise(min), max: rupeesToPaise(max) };
+    }
   }
 
   return { min: null, max: null };

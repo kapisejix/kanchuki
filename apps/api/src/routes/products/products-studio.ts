@@ -83,6 +83,7 @@ export const productsStudioRoutes: FastifyPluginAsync = async (server) => {
         subtype: true,
         product_type: true,
         is_unstitched: true,
+        audience: true,
       },
     });
     if (!product) throw notFound('Product');
@@ -209,6 +210,7 @@ export const productsStudioRoutes: FastifyPluginAsync = async (server) => {
           subtype: true,
           product_type: true,
           is_unstitched: true,
+          audience: true,
         },
       });
       if (!product) throw notFound('Product');

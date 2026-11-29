@@ -18,9 +18,13 @@ import { readCappedBuffer, ssrfSafeFetch } from './safe-fetch.js';
 const r2 = new S3Client({
   region: 'auto',
   endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+  // RC-223: without `expiration` the SDK memoizes the first pair forever (rotation never
+  // lands). A 30 s expiry sits inside the SDK's 5 min refresh window, so it re-asks
+  // getSecret on every request — and getSecret's own 30 s cache keeps that cheap.
   credentials: async () => ({
     accessKeyId: (await getSecret('R2_ACCESS_KEY_ID')) ?? '',
     secretAccessKey: (await getSecret('R2_SECRET_ACCESS_KEY')) ?? '',
+    expiration: new Date(Date.now() + 30_000),
   }),
 });
 

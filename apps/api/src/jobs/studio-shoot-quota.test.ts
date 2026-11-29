@@ -132,3 +132,21 @@ describe('handleStudioShoot — quota slot', () => {
     await expect(handleStudioShoot(data)).rejects.toThrow('provider timeout');
   });
 });
+
+// RC-217: the queue is a trust boundary — a product trashed while the job waited must not run.
+describe('handleStudioShoot — ownership re-check', () => {
+  it('excludes soft-deleted products from both lookups', async () => {
+    await handleStudioShoot(data);
+    expect(m.photoFind.mock.calls[0]?.[0]?.where).toEqual({
+      id: 'ph1',
+      product_id: 'p1',
+      retailer_id: 'r1',
+      product: { deleted_at: null },
+    });
+    expect(m.productFind.mock.calls[0]?.[0]?.where).toEqual({
+      id: 'p1',
+      retailer_id: 'r1',
+      deleted_at: null,
+    });
+  });
+});
