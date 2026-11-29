@@ -443,3 +443,32 @@ describe('admin invoices: list and download include add-on packs', () => {
     });
   });
 });
+
+// RC-213: an out-of-range year used to fail safeParse silently and drop the date filter,
+// so the report showed all-time totals under the wrong year label.
+describe('GST reports reject an invalid query instead of dropping the filter', () => {
+  const cases: Array<[FastifyPluginAsync, string]> = [
+    [adminGstRoutes, '/v1/admin/gst/summary'],
+    [adminGstRoutes, '/v1/admin/gst/monthly'],
+    [adminGstRoutes, '/v1/admin/gst/by-retailer'],
+    [adminGstRoutes, '/v1/admin/gst/transactions'],
+    [growthGstRoutes, '/v1/growth/gst/summary'],
+    [growthGstRoutes, '/v1/growth/gst/monthly'],
+    [growthGstRoutes, '/v1/growth/gst/transactions'],
+  ];
+  it.each(cases)('%# %s?year=2019 → 422, no query run', async (plugin, url) => {
+    vi.clearAllMocks();
+    const a = await app(plugin, url.startsWith('/v1/admin') ? '/v1/admin' : '/v1/growth');
+    const res = await a.inject({ method: 'GET', url: `${url}?year=2019` });
+    expect(res.statusCode).toBe(422);
+    expect(m.subAggregate).not.toHaveBeenCalled();
+    expect(m.subGroupBy).not.toHaveBeenCalled();
+    expect(m.subFindMany).not.toHaveBeenCalled();
+  });
+
+  it('accepts a year past 2030', async () => {
+    const a = await app(adminGstRoutes, '/v1/admin');
+    const res = await a.inject({ method: 'GET', url: '/v1/admin/gst/monthly?year=2031' });
+    expect(res.json().data.year).toBe(2031);
+  });
+});

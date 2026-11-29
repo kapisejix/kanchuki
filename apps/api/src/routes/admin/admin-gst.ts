@@ -34,10 +34,11 @@ export const adminGstRoutes: FastifyPluginAsync = async (server) => {
     const q = z
       .object({
         month: z.coerce.number().int().min(1).max(12).optional(),
-        year: z.coerce.number().int().min(2020).max(2030).optional(),
+        year: z.coerce.number().int().min(2020).max(2100).optional(),
         retailer_id: z.string().optional(),
       })
       .safeParse(request.query);
+    if (!q.success) throw q.error;
 
     const where: Record<string, unknown> = {};
     if (q.success) {
@@ -92,10 +93,11 @@ export const adminGstRoutes: FastifyPluginAsync = async (server) => {
   server.get('/gst/monthly', async (request) => {
     const q = z
       .object({
-        year: z.coerce.number().int().min(2020).max(2030).optional(),
+        year: z.coerce.number().int().min(2020).max(2100).optional(),
         retailer_id: z.string().optional(),
       })
       .safeParse(request.query);
+    if (!q.success) throw q.error;
 
     const year = q.success && q.data.year ? q.data.year : istParts(new Date()).year;
     const { gte: startOfYear, lt: endOfYear } = istRange(year);
@@ -187,10 +189,11 @@ export const adminGstRoutes: FastifyPluginAsync = async (server) => {
     const q = z
       .object({
         month: z.coerce.number().int().min(1).max(12).optional(),
-        year: z.coerce.number().int().min(2020).max(2030).optional(),
+        year: z.coerce.number().int().min(2020).max(2100).optional(),
         limit: z.coerce.number().int().min(1).max(100).optional(),
       })
       .safeParse(request.query);
+    if (!q.success) throw q.error;
 
     const where: Record<string, unknown> = {
       status: 'success',
@@ -273,13 +276,14 @@ export const adminGstRoutes: FastifyPluginAsync = async (server) => {
     const q = z
       .object({
         month: z.coerce.number().int().min(1).max(12).optional(),
-        year: z.coerce.number().int().min(2020).max(2030).optional(),
+        year: z.coerce.number().int().min(2020).max(2100).optional(),
         retailer_id: z.string().optional(),
         invoiced: queryBool(),
         page: z.coerce.number().int().min(1).optional(),
         limit: z.coerce.number().int().min(1).max(100).optional(),
       })
       .safeParse(request.query);
+    if (!q.success) throw q.error;
 
     const where: Record<string, unknown> = {
       status: 'success',

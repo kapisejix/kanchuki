@@ -35,6 +35,14 @@
 - **Fix:** `withPhoneSessionLock(phone, fn)`: per-phone Redis lock on the OTP client (short-fail), `SET NX EX 10`, polls every 100 ms up to 5 s, releases only its own token. Fails open (Redis down / wait timeout → runs anyway). The single caller wraps `ensureSupabaseSession`.
 - **Proof:** `msg91-otp.test.ts` +3 (second mint waits for the first, other phone not blocked, released on throw), `auth-msg91.test.ts` +1 (sign-in runs inside the lock), red first. **Limits:** release is get+del, not atomic (holder past 10 s TTL could free the next lock; noted in code).
 
+## RC-213 — GST reports showed all-time totals for an out-of-range year
+
+- **Component:** `apps/api/src/routes/admin/admin-gst.ts` (summary, monthly, by-retailer, transactions), `apps/api/src/routes/growth/growth-gst.ts` (summary, monthly, transactions), `apps/web/src/app/admin/reports/gst/page.tsx`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#16, #17, #39). Clicking the admin year arrow back to 2019 (or past 2030) showed all-time GST totals labelled with that year; the "Orders" and "Customer" columns were always blank; moving the year while on page 3 of transactions left an empty page and the whole section (with its pager) disappeared.
+- **Root cause:** every GST handler did `safeParse` and then only applied the date filter inside `if (q.success)`, so an invalid query quietly became "no filter". The year schema was `min(2020).max(2030)` and the web arrows had no bounds. The page's types were stale: by-retailer returns `payments`, and transactions carry no customer (buyer is the retailer). The year buttons never reset `page`.
+- **Fix:** `if (!q.success) throw q.error;` right after each `safeParse`; the shared error handler answers 422 `VALIDATION_ERROR`. Year cap raised to 2100 so the current year never fails. Web: year buttons call `setPage(1)`, are disabled below 2020 and above the current year; column reads `payments` (header "Payments"); Customer column and field removed.
+- **Proof:** `addon-gst-reports.test.ts` +8: all 7 endpoints with `year=2019` answer 422 and run no query; `/admin/gst/monthly?year=2031` returns 2031. All 8 red on the old code. Web page has no test (two field renames + button props; tsc checks the types). **Limits:** mobile GST screen year arrows are still unbounded; it now gets an error instead of wrong totals.
+
 ## RC-211 — Catalog-delegate token outlived a deactivated agent or a suspended/deleted shop
 
 - **Component:** `apps/api/src/plugins/auth.ts` (global preHandler, F-020 catalog-upload delegate branch).

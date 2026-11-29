@@ -1148,3 +1148,13 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Migrations | None. |
 | Local runs | API tsc 0 errors; API vitest 264 files passed / 3 skipped; Biome clean on the 9 touched files. |
 | Not done | Already-issued invoices with wrong FY number/date not renumbered (legal docs, owner). Other local-time code left: `quota.ts` periods, `admin-commission.ts` period keys, `billing-addons.ts:318`, `admin-plans.ts:644`, `admin-retailers-list.ts:16`; three private IST offset copies (commission, referral-accrue, post-schedule-builder) not folded in. |
+## 2026-11-29 — RC-213: GST report filters (bug hunt #16, #17, #39)
+
+| Area | Change |
+|---|---|
+| Why | Out-of-range year silently dropped the GST date filter (all-time totals under a wrong year); admin page read `orders`/`customer` that the API never sends; year arrows kept the old page so transactions vanished. |
+| Fix | `admin-gst.ts` (4 handlers) + `growth-gst.ts` (3): `if (!q.success) throw q.error` after `safeParse` -> 422; year max 2030 -> 2100. `admin/reports/gst/page.tsx`: arrows `setPage(1)` + bounded 2020..current year, `payments` column, Customer column removed. Branch `fix/gst-report-filters`. |
+| Tests | `addon-gst-reports.test.ts` +8 (7 endpoints 422 on year 2019, no query; 2031 accepted). Red first (8 failed), then 28/28. |
+| Migrations | None. |
+| Overlap | PR #384 (GST IST) edits the date-range blocks in the same two files; this diff only adds lines after `safeParse` and changes the year cap, checked with a trial merge. |
+| Not done | Mobile GST year arrows unbounded (SDK-58 base). Not device/browser tested. |
