@@ -37,7 +37,7 @@ export async function handleGenerateKenBurnsVideo(data: KenBurnsVideoJobData): P
 
   try {
     const photos = await prisma.productPhoto.findMany({
-      where: { product_id },
+      where: { product_id, retailer_id, product: { deleted_at: null } },
       orderBy: [{ is_primary: 'desc' }, { sort_order: 'asc' }],
       take: MAX_PHOTOS,
     });

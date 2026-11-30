@@ -5,6 +5,7 @@
 // generation. Product facts come from the AI-tagged row: category / subtype /
 // name / product_type / is_unstitched.
 import { type Demographic, demographicForCategory } from './constants/index.js';
+import type { ProductAudienceValue } from './product-audience.js';
 import { MODEL_STYLES, PRODUCT_STYLES } from './studio-styles.js';
 
 /**
@@ -23,6 +24,8 @@ export interface StudioProductInput {
   subtype?: string | null;
   product_type?: string | null;
   is_unstitched?: boolean | null;
+  /** Retailer-set audience; beats the keyword guess (RC-221: kidswear named "Lehenga"). */
+  audience?: ProductAudienceValue | null;
 }
 
 export interface ProductProfile {
@@ -50,6 +53,7 @@ export function productProfile(p: StudioProductInput): ProductProfile {
   const demographic = demographicForCategory(
     [p.category, p.subtype].filter(Boolean).join(' '),
     p.name,
+    p.audience,
   );
   const kids = demographic === 'kids_girl' || demographic === 'kids_boy';
   const unstitched =

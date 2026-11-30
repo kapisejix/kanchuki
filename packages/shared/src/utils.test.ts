@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   INDIAN_MOBILE_REGEX,
   buildEnquiryMessage,
+  extractBudgetFromQuery,
   formatPrice,
   formatPriceRange,
   isValidIndianPhone,
   normalizeIndianPhone,
+  normalizeSearchQuery,
 } from './utils/index.js';
 
 describe('formatPrice', () => {
@@ -179,5 +181,42 @@ Please share availability and details. 🙏`);
       );
       expect(message.match(/Radha Clothing Store/gi)).toHaveLength(1);
     }
+  });
+});
+
+// RC-236: one side missing → show the side that is there, never "—".
+describe('formatPriceRange with only a max (RC-236)', () => {
+  it('shows the max alone', () => {
+    expect(formatPriceRange(null, 69900)).toBe('₹699/-');
+    expect(formatPriceRange(undefined, 69900)).toBe('₹699/-');
+    expect(formatPriceRange(0, 69900)).toBe('₹699/-');
+  });
+});
+
+// RC-234: budget parsing.
+describe('extractBudgetFromQuery (RC-234)', () => {
+  it('ignores small number ranges that are ages or sizes', () => {
+    expect(extractBudgetFromQuery('kurta for 5-6 year girl')).toEqual({ min: null, max: null });
+    expect(extractBudgetFromQuery('size 38-40 shirt')).toEqual({ min: null, max: null });
+  });
+  it('reads "under rs 2500" / "below rs. 1,500"', () => {
+    expect(extractBudgetFromQuery('saree under rs 2500')).toEqual({ min: null, max: 250000 });
+    expect(extractBudgetFromQuery('kurti below rs. 1,500')).toEqual({ min: null, max: 150000 });
+    expect(extractBudgetFromQuery('under ₹999')).toEqual({ min: null, max: 99900 });
+  });
+  it('keeps real price ranges', () => {
+    expect(extractBudgetFromQuery('lehenga 1000-3000')).toEqual({ min: 100000, max: 300000 });
+    expect(extractBudgetFromQuery('₹1000 to ₹3000')).toEqual({ min: 100000, max: 300000 });
+    expect(extractBudgetFromQuery('rs 500 to rs 900')).toEqual({ min: 50000, max: 90000 });
+  });
+});
+
+// RC-235: each word is translated once; English output is never rewritten again.
+describe('normalizeSearchQuery single pass (RC-235)', () => {
+  it('does not re-translate its own output', () => {
+    expect(normalizeSearchQuery('pooja')).toBe('festive pooja');
+    expect(normalizeSearchQuery('office')).toBe('office wear');
+    expect(normalizeSearchQuery('salwar suit')).toBe('ladies suit ladies suit');
+    expect(normalizeSearchQuery('lal sadi')).toBe('red saree');
   });
 });

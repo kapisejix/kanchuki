@@ -1,7 +1,7 @@
 // Who a product is for, set by the retailer (or pre-filled by the AI tagger). NULL means
 // "adult unisex / not decided": the My Style feed falls back to the keyword rule for those rows.
 // Mirrors the Prisma enums ProductAudience / KidsAgeGroup (migration 160).
-import { KIDS_KEYWORDS } from './my-style-look.js';
+import { KIDS_WORDS_RE } from './my-style-look.js';
 
 export const PRODUCT_AUDIENCES = ['WOMEN', 'MEN', 'BOYS', 'GIRLS', 'KIDS_UNISEX'] as const;
 export type ProductAudienceValue = (typeof PRODUCT_AUDIENCES)[number];
@@ -50,9 +50,9 @@ export function audienceForText(
   name?: string | null,
 ): ProductAudienceValue | null {
   const s = `${category ?? ''} ${subtype ?? ''} ${name ?? ''}`.toLowerCase();
-  if (KIDS_KEYWORDS.some((k) => s.includes(k))) {
-    const girl = s.includes('girl');
-    const boy = s.includes('boy');
+  if (KIDS_WORDS_RE.test(s)) {
+    const girl = /\bgirl(?:s|'s)?\b/.test(s);
+    const boy = /\bboy(?:s|'s)?\b/.test(s);
     if (girl && !boy) return 'GIRLS';
     if (boy && !girl) return 'BOYS';
     return 'KIDS_UNISEX';

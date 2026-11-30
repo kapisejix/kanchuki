@@ -25,6 +25,7 @@ let studioShootQueue: Queue | null = null;
 let tryOnQueue: Queue | null = null;
 let catalogSyncQueue: Queue | null = null;
 let maintenanceQueue: Queue | null = null;
+let maintenanceHeavyQueue: Queue | null = null;
 
 export function getTaggingQueue(): Queue {
   taggingQueue ??= new Queue(QUEUES.AI_TAGGING, { connection: getRedis() });
@@ -75,4 +76,9 @@ export function getCatalogSyncQueue(): Queue {
 export function getMaintenanceQueue(): Queue {
   maintenanceQueue ??= new Queue(QUEUES.MAINTENANCE, { connection: getRedis() });
   return maintenanceQueue;
+}
+
+export function getMaintenanceHeavyQueue(): Queue {
+  maintenanceHeavyQueue ??= new Queue(QUEUES.MAINTENANCE_HEAVY, { connection: getRedis() });
+  return maintenanceHeavyQueue;
 }

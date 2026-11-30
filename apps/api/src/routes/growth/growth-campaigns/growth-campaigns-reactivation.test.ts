@@ -29,4 +29,26 @@ describe('POST /v1/growth/reactivation-suggestions', () => {
     expect(res.body).not.toMatch(/9876543210|9123456789|phone/);
     expect(res.json().data.total_inactive).toBe(2);
   });
+
+  // RC-212: the inactivity window used to be computed and thrown away.
+  it('asks the DB only for customers inactive past the window', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); // real timers: Fastify needs them
+    vi.setSystemTime(new Date('2026-11-29T00:00:00Z'));
+    findMany.mockReset().mockResolvedValue([]);
+    const app = Fastify();
+    app.decorateRequest('retailerId', '');
+    await app.register(growthCampaignReactivationRoutes, { prefix: '/v1/growth' });
+    await app.inject({
+      method: 'POST',
+      url: '/v1/growth/reactivation-suggestions',
+      payload: { inactive_days: 30 },
+    });
+    vi.useRealTimers();
+
+    const cutoff = new Date('2026-10-30T00:00:00Z');
+    expect(findMany.mock.calls[0]?.[0].where).toMatchObject({
+      consent_given: true,
+      OR: [{ last_visit_at: { lt: cutoff } }, { last_visit_at: null, created_at: { lt: cutoff } }],
+    });
+  });
 });

@@ -40,7 +40,7 @@ vi.mock('@kanchuki/db', () => ({
     $transaction: mockTransaction,
     defaultProductCategory: { findMany: vi.fn().mockResolvedValue([]) },
     defaultProductAttribute: { findMany: vi.fn().mockResolvedValue([]) },
-    staff: { findFirst: mockStaffFindFirst, update: mockStaffUpdate },
+    staff: { findFirst: mockStaffFindFirst, update: mockStaffUpdate, updateMany: vi.fn() },
     staffInvite: {
       findUnique: mockStaffInviteFindUnique,
       update: mockStaffInviteUpdate,
