@@ -232,6 +232,14 @@
 - **Fix:** new `lib/ist.ts` with `istParts(date)` (IST year and month) and `istRange(year, month?)` (half-open IST month or year window). All five admin and retailer range builders, the default year, and the monthly bucketing use it. `getFinancialYear` uses `istParts`, and the invoice date is formatted with `timeZone: 'Asia/Kolkata'`.
 - **Proof:** tests pin `process.env.TZ = 'UTC'`: `ist.test.ts`, `gst-invoice-number.test.ts` (02:00 IST 1 Apr → `26-27`), `addon-gst-reports.test.ts` (admin + retailer summary bounds and monthly bucket), `generate-gst-invoice.test.ts` (PDF date `1 Apr 2026`). They fail on the old code. **Limits:** invoices already issued with a wrong FY number or date are not renumbered (they are legal documents; owner decides). Non-GST local-time code (quota periods, commission periods, admin plan/retailer month starts) was not changed.
 
+## RC-200 — Mobile flat-₹ promo saved in rupees, read as paise
+
+- **Component:** `apps/mobile/app/growth/promotion-form.tsx` (`handleSave`, edit-load `useEffect`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#8). A retailer creating a "Flat ₹" promo of 500 got ₹5 off at checkout, and the promotions list showed "₹5 off". Opening an existing FIXED promo for edit showed the paise number as rupees.
+- **Root cause:** `discount_value` is paise for FIXED everywhere else (schema comment, API `applyPromotionDiscount`, web `PromotionBanner`, mobile `promotions.tsx`), but the form passed the rupee field through unchanged in both directions.
+- **Fix:** FIXED only: `value * 100` on save, `Math.round(discount_value / 100)` on edit-load. PERCENT unchanged.
+- **Proof:** `__tests__/growth/promotion-form-paise.test.tsx` (₹500 → 50000 sent; PERCENT 10 unchanged; edit of 50000 shows 500 and re-saves 50000); the FIXED cases fail on the old code. **Limits:** mocked render, not device-tested; FIXED promos already stored in rupees are not corrected (one-off data fix, owner decides).
+
 ## RC-199 — Razorpay webhook retries were rejected as stale
 
 - **Component:** `apps/api/src/routes/billing/billing-webhook.ts`, new `apps/api/src/lib/razorpay-event-dedupe.ts`.

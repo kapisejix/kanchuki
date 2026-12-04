@@ -1295,3 +1295,13 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Migrations | None. |
 | Local runs | API tsc 0; growth tests 10 files / 52 passed; full API vitest see PR; Biome clean on growth dir. |
 | Not done | Nothing writes `last_visit_at` (needs a visit-tracking spec). `never_purchased` missing from `buildAudienceWhere` (separate gap). |
+## 2026-11-28 — RC-200: mobile flat-₹ promo sent as paise
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt #8. `discount_value` is paise for FIXED (schema, API `applyPromotionDiscount`, web banner, mobile list) but `promotion-form.tsx` sent the rupee field as is: ₹500 flat promo gave ₹5 off. Edit-load showed paise as rupees. |
+| Fix | `promotion-form.tsx`: FIXED only, `value * 100` on save, `Math.round(discount_value / 100)` on edit-load. Branch `fix/mobile-promo-paise` off `feat/expo-sdk-58` (PR onto #379). |
+| Tests | New `__tests__/growth/promotion-form-paise.test.tsx` (3): ₹500 → 50000, PERCENT unchanged, edit 50000 → shows 500 + re-saves 50000. FIXED cases red on old code, green after. |
+| Migrations | None. |
+| Local runs | mobile vitest 69 files / 739 tests green; Biome clean on changed files; mobile tsc: new test clean, 3 errors in untouched files (`otp.tsx`, `mutation-queue.ts`, `offline-persister.ts`) from stale worktree deps (RN 0.81.5 installed vs 0.88.1 on this branch). |
+| Not done | FIXED promos already stored in rupees not corrected (prod data fix, owner decides). Not device-tested. |
