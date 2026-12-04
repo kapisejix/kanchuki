@@ -1353,3 +1353,13 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Migrations | None. |
 | Local runs | mobile vitest 69 files / 739 tests green; Biome clean on changed files; mobile tsc: same 3 stale-deps errors (incl. pre-existing `TextInputInstance` in otp.tsx line 11), no new ones. |
 | Not done | Not device-tested. Partial session if a write fails after `setToken`; retry then 401s on consumed OTP. |
+## 2026-11-29 — RC-239: mobile request cache clear race (bug hunt #44)
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt 2026-11-28 #44 (owner approved). In-flight GET re-cached after logout → next account sees old data for the TTL. |
+| Fix | `apps/mobile/src/lib/request-cache.ts`: clear generation counter (`invalidateAll`), cache only if unchanged since start (re-checked after body read), in-flight entry deleted only by its own request. Branch `fix/mobile-request-cache-clear-race` → `feat/expo-sdk-58`. |
+| Tests | `request-cache.test.ts` +3. |
+| Migrations | None. |
+| Local runs | mobile tsc clean, Biome clean, mobile vitest 68 files / 739 tests. |
+| Not done | Device test; needs an app build to ship. |

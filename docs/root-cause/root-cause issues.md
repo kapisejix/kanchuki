@@ -12,6 +12,14 @@
 
 > **Split 2026-09-26:** this file grew past the 150k-char doc limit. RC-030 and older now live in [`root-cause issues (part 2, RC-030 and older).md`](./root-cause%20issues%20%28part%202%2C%20RC-030%20and%20older%29.md). Same tracker, same rules (see `README.md`) — split only, no content changed or dropped.
 
+## RC-239 — A GET in flight during logout re-cached the old account's data
+
+- **Component:** `apps/mobile/src/lib/request-cache.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#44). Log out while a GET is on the wire; it finishes after `clearRequestCache()` and writes its response into the cache. The key is method + URL + body with no auth, so the next account signed in on the same phone is served the previous account's response until the TTL (30 s + jitter) runs out. Same race after a mutation: a pre-mutation GET snapshot was cached after the mutation cleared the cache.
+- **Root cause:** `cache.set` ran unconditionally when the response arrived; nothing tied a response to the cache state at the time the request started. `finally` also deleted the in-flight key even if a newer request owned it after a clear.
+- **Fix:** a module `generation` counter bumped by `invalidateAll()` (used by `clearRequestCache()` and the mutation clear). Each request records the generation it started in and only caches if it is unchanged, checked again after the body is read. In-flight cleanup moved out of the request body and only deletes the entry if it is still this request's promise.
+- **Proof:** `request-cache.test.ts` +3: GET finishing after clear is not cached; GET finishing after a mutation is not cached (both red before); a GET started after the clear still dedupes and caches. **Limits:** no device test; key still has no auth component (the generation check covers logout because logout calls `clearRequestCache()`).
+
 ## RC-238 — A failed add-on payment told the retailer it "may already be credited"
 
 - **Component:** `apps/web/src/app/billing/addon-success/page.tsx`.

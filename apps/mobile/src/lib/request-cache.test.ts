@@ -71,3 +71,53 @@ describe('cachedFetch GET caching', () => {
     expect(fetchCalls).toHaveBeenCalledTimes(2);
   });
 });
+
+// RC-239: a GET still in flight when the cache is cleared (logout) must not write its
+// response back — the key has no auth, so the next account would see it for the TTL.
+describe('in-flight GET vs cache clear (RC-239)', () => {
+  function deferredFetch() {
+    let resolve!: (r: Response) => void;
+    fetchCalls.mockImplementationOnce(
+      () =>
+        new Promise<Response>((r) => {
+          resolve = r;
+        }),
+    );
+    return (body: string) => resolve(new Response(body, { status: 200 }));
+  }
+
+  it('a GET that finishes after clearRequestCache() is not cached', async () => {
+    const finish = deferredFetch();
+    const pending = cachedFetch('https://api.test/me');
+    clearRequestCache(); // logout while the GET is on the wire
+    finish('{"user":"old account"}');
+    await pending;
+
+    await cachedFetch('https://api.test/me');
+    expect(fetchCalls).toHaveBeenCalledTimes(2); // refetched, not served the old account's data
+  });
+
+  it('a GET that finishes after a mutation is not cached', async () => {
+    const finish = deferredFetch();
+    const pending = cachedFetch('https://api.test/products');
+    await cachedFetch('https://api.test/products', { method: 'POST', body: '{}' });
+    finish('{"products":[]}'); // pre-mutation snapshot
+    await pending;
+
+    await cachedFetch('https://api.test/products');
+    expect(fetchCalls).toHaveBeenCalledTimes(3);
+  });
+
+  it('a GET started after the clear can still be deduped and cached', async () => {
+    const finish = deferredFetch();
+    const first = cachedFetch('https://api.test/me');
+    clearRequestCache();
+    const second = cachedFetch('https://api.test/me'); // new request, own entry
+    finish('{"user":"old"}');
+    await first;
+    await second;
+    expect(fetchCalls).toHaveBeenCalledTimes(2);
+    await cachedFetch('https://api.test/me');
+    expect(fetchCalls).toHaveBeenCalledTimes(2); // second's response was cached
+  });
+});
