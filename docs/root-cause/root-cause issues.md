@@ -231,6 +231,30 @@
 - **Fix:** add `consent_given: true` to the `where`. The response gains `skipped` = distinct ids picked minus customers messaged, so the app can say why fewer were sent. Existing clients ignore the extra field.
 - **Proof:** `collections-bulk-send.test.ts` sends to one consented and one non-consented customer; asserts the query carries `consent_given: true`, exactly one Meta call to the consented number, and `{ sent: 1, skipped: 1 }`. Red on old code. **Limits:** mobile does not show `skipped` yet.
 
+## RC-207 — A failed session save after a correct OTP left a dead Verify button
+
+- **Component:** `apps/mobile/app/auth/otp.tsx` (`completeLogin`, `handleVerify`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#35). If a SecureStore write fails after the OTP is accepted, nothing is shown and Verify no longer responds until the user leaves the screen.
+- **Root cause:** `completeLogin` wrapped its body in a try/catch that only `console.error`'d, so `handleVerify` saw success and showed nothing. `isVerifyingRef` was reset only in `handleVerify`'s catch (never on success or the `!phone` early return), so the guard at the top of `handleVerify` blocked every later attempt.
+- **Fix:** `completeLogin` logs and rethrows; `isVerifyingRef` is reset in `finally`. The auto-verify callers already `.catch` the rejection.
+- **Proof:** `__tests__/auth/otp-screen.test.tsx` "RC-207" case: `setToken` throws → `showError` called, and a second Verify press calls the API again (red on old code). **Limits:** mocked; not device-tested. A write failing after `setToken` leaves a partial session, and retrying hits the consumed OTP (401).
+
+## RC-206 — Backend login errors after a correct OTP were shown as "Invalid OTP"
+
+- **Component:** `apps/mobile/app/auth/otp.tsx` (`handleVerify`, MSG91 path).
+- **Symptom:** found in the 2026-11-28 bug hunt (#34). Correct code + backend 409 ("phone being released") or 429/500 → "Invalid or expired OTP. Try again." and the input wiped.
+- **Root cause:** one inner try wrapped both the MSG91 widget verify and the backend `verifyWithMsg91Token`; its catch treated any failure as "widget failed" and fell back to legacy `authApi.verifyOtp`, which 401s because the widget already consumed the code.
+- **Fix:** the inner try covers only the widget call. If it yields an access token, the backend exchange runs outside it, so its errors reach the outer catch and the existing 409/429/500 handling.
+- **Proof:** `otp-screen.test.tsx` "RC-206" case: widget ok, backend 409 → message shown as-is, legacy verify never called (red on old code). **Limits:** mocked; not device-tested.
+
+## RC-205 — Invited staff could not resend the OTP
+
+- **Component:** `apps/mobile/app/auth/otp.tsx` (`handleResend`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#33). An invited staff member taps "Resend OTP" → nothing happens, no SMS, no error.
+- **Root cause:** `handleResend` returned early on `!phone`, but the invite flow (`join.tsx`) navigates with only `invite_token` + `masked` (the server owns the phone), so the `staffInviteApi.sendOtp` branch was unreachable.
+- **Fix:** the guard is now `!phone && !invite_token`.
+- **Proof:** `otp-screen.test.tsx` "RC-205" case: invite params, Resend → `staffInviteApi.sendOtp('inv_tok')` (red on old code). **Limits:** mocked; not device-tested.
+
 ## RC-204 — One slow Keystore read made the app forget its tokens until restart
 
 - **Component:** `apps/mobile/src/lib/storage.ts` (`getItem`).
