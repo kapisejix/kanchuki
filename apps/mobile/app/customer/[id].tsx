@@ -106,19 +106,21 @@ export default function CustomerDetailScreen() {
     if (!customer) return;
     setSaving(true);
     try {
+      // RC-228: an emptied field sends null so the API clears it (undefined is dropped
+      // from the JSON and the old value stayed).
       await customerApi.update(customer.id, {
         name,
-        email: email || undefined,
-        address_line1: addressLine1.trim() || undefined,
-        city: city.trim() || undefined,
-        state: state.trim() || undefined,
-        notes: notes || undefined,
+        email: email.trim() || null,
+        address_line1: addressLine1.trim() || null,
+        city: city.trim() || null,
+        state: state.trim() || null,
+        notes: notes.trim() || null,
         pref_colors: prefColors,
         pref_styles: prefStyles,
         pref_fabrics: prefFabrics,
-        budget_min: budgetMin ? Math.round(Number.parseFloat(budgetMin) * 100) : undefined,
-        budget_max: budgetMax ? Math.round(Number.parseFloat(budgetMax) * 100) : undefined,
-        usual_size: usualSize ?? undefined,
+        budget_min: budgetMin ? Math.round(Number.parseFloat(budgetMin) * 100) : null,
+        budget_max: budgetMax ? Math.round(Number.parseFloat(budgetMax) * 100) : null,
+        usual_size: usualSize ?? null,
         consent_given: consent,
       });
       void queryClient.invalidateQueries({ queryKey: ['customers'] });

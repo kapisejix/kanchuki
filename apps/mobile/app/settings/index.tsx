@@ -123,7 +123,8 @@ function ProfileEditModal({
     }
   }, [retailer]);
 
-  const canSave = shopName.trim().length > 0;
+  // RC-228: Retailer.city is NOT NULL, so a blank city can't be saved (it used to be dropped silently).
+  const canSave = shopName.trim().length > 0 && city.trim().length > 0;
 
   const handlePickLogo = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -270,10 +271,11 @@ function ProfileEditModal({
     try {
       const res = await retailerApi.update({
         shop_name: shopName.trim(),
-        owner_name: ownerName.trim() || undefined,
-        city: city.trim() || undefined,
-        state: stateVal.trim() || undefined,
-        address_line1: addressLine1.trim() || undefined,
+        // RC-228: null clears these (city is required, see canSave).
+        owner_name: ownerName.trim() || null,
+        city: city.trim(),
+        state: stateVal.trim() || null,
+        address_line1: addressLine1.trim() || null,
         latitude,
         longitude,
         ...(gstinChanged ? { gstin: gstin.trim() || '' } : {}),

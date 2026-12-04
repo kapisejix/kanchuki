@@ -61,7 +61,12 @@ describe('generateImageToVideo billing order', () => {
         seconds: 5,
       }),
     ).rejects.toThrow();
-    expect(m.safeFetch).toHaveBeenCalledWith(expect.any(String), undefined, 100 * 1024 * 1024);
+    expect(m.safeFetch).toHaveBeenCalledWith(
+      expect.any(String),
+      undefined,
+      100 * 1024 * 1024,
+      120_000,
+    );
     expect(m.read).toHaveBeenCalledWith(expect.anything(), 100 * 1024 * 1024);
   });
 });
