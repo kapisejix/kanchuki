@@ -525,14 +525,26 @@ export const authPlugin: FastifyPluginAsync = fp(async (server) => {
     if (delegateClaims) {
       const ticket = await prisma.supportTicket.findUnique({
         where: { id: delegateClaims.ticket_id },
-        select: { ticket_type: true, status: true, retailer_id: true, assigned_to_id: true },
+        select: {
+          ticket_type: true,
+          status: true,
+          retailer_id: true,
+          assigned_to_id: true,
+          assigned_to: { select: { is_active: true } },
+          retailer: { select: { is_suspended: true, deleted_at: true } },
+        },
       });
+      // RC-211: same liveness bar as support sessions — a deactivated agent or
+      // a suspended/deleted shop ends the 8 h token at once.
       const stillLive =
         ticket &&
         ticket.ticket_type === 'CATALOG_UPLOAD' &&
         ticket.status === 'ASSIGNED' &&
         ticket.retailer_id === delegateClaims.retailer_id &&
-        ticket.assigned_to_id === delegateClaims.team_member_id;
+        ticket.assigned_to_id === delegateClaims.team_member_id &&
+        ticket.assigned_to?.is_active === true &&
+        !ticket.retailer.is_suspended &&
+        !ticket.retailer.deleted_at;
 
       if (!stillLive) {
         return reply.status(401).send({
@@ -647,7 +659,8 @@ export const authPlugin: FastifyPluginAsync = fp(async (server) => {
     } else {
       // Not a retailer — check if this is a staff member
       const staff = await prisma.staff.findFirst({
-        where: { auth_user_id: claims.sub, is_active: true },
+        // RC-210: a soft-deleted shop's staff are out, same as at OTP login.
+        where: { auth_user_id: claims.sub, is_active: true, retailer: { deleted_at: null } },
         select: {
           id: true,
           role: true,

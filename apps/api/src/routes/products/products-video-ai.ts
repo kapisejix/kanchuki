@@ -62,6 +62,7 @@ const PRODUCT_PROFILE_SELECT = {
   subtype: true,
   product_type: true,
   is_unstitched: true,
+  audience: true,
 } as const;
 
 export const productsVideoAiRoutes: FastifyPluginAsync = async (server) => {

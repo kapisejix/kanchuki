@@ -136,7 +136,14 @@ export const KIDS_KEYWORDS = [
   // ponytail: no 'frock'. "Frock suit" is women's ethnic wear; kids frocks carry girl/kid.
 ] as const;
 
+// RC-233: the same keywords as whole words, for the JS guesses (isKidsProduct, audienceForText).
+// Substring matching filed "Boyfriend fit" and "Baby Pink Anarkali" under kids.
+// ponytail: the Prisma fallback in apps/api my-style-candidates.ts can only do `contains`, so it
+// still substring-matches KIDS_KEYWORDS — only for audience-NULL rows; move it to a regex
+// ($queryRaw `~*`) if those rows matter.
+export const KIDS_WORDS_RE =
+  /\b(?:kids?|kid's|new ?born|bab(?:y(?![ -](?:pink|blue)\b)|ies)|infants?|toddlers?|child(?:ren)?|child's|boys?|boy's|girls?|girl's)\b/;
+
 export function isKidsProduct(p: LookProduct): boolean {
-  const t = `${p.category ?? ''} ${p.subtype ?? ''}`.toLowerCase();
-  return KIDS_KEYWORDS.some((k) => t.includes(k));
+  return KIDS_WORDS_RE.test(`${p.category ?? ''} ${p.subtype ?? ''}`.toLowerCase());
 }

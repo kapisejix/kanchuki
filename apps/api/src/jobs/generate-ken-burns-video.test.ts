@@ -15,3 +15,12 @@ describe('generate-ken-burns-video url fallback', () => {
     expect(src).toMatch(/readCappedBuffer\(/);
   });
 });
+
+// RC-217: photo lookup scoped to the job's retailer and to a live (not trashed) product.
+describe('generate-ken-burns-video ownership', () => {
+  it('scopes photos by retailer_id and product.deleted_at', () => {
+    expect(src).toMatch(
+      /productPhoto\.findMany\(\{\s*where: \{ product_id, retailer_id, product: \{ deleted_at: null \} \}/,
+    );
+  });
+});

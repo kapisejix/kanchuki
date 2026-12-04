@@ -57,14 +57,16 @@ describe('handleCompressR2Images', () => {
       { key: 'retailers/r1/kyc/aadhaar.jpg', size: 500 * 1024 }, // excluded
       { key: 'retailers/r1/products/p2.png', size: 200 * 1024 }, // PNG — skipped, never JPEG-mislabeled
       { key: 'retailers/r1/products/p3.jpg', size: 40 * 1024 }, // already fine
+      { key: 'retailers/r1/designs/abc123.jpg', size: 400 * 1024 }, // poster, 450 KB budget — excluded
+      { key: 'retailers/r1/products/p1/photo-original.jpg', size: 900 * 1024 }, // raw original — excluded
     ]);
     mockDownloadBuffer.mockResolvedValue(BIG);
     mockCompress.mockResolvedValue({ buffer: SMALL, unchanged: false });
 
     const result = await handleCompressR2Images();
 
-    expect(result.scanned).toBe(6);
-    expect(result.skipped).toBe(4);
+    expect(result.scanned).toBe(8);
+    expect(result.skipped).toBe(6);
     expect(result.already_fine).toBe(1);
     expect(mockDownloadBuffer).toHaveBeenCalledTimes(1); // only the eligible jpg
     expect(result.compressed).toBe(1);

@@ -1,4 +1,8 @@
-import { STUDIO_CREDITS_PER_IMAGE, demographicForCategory } from '@kanchuki/shared';
+import {
+  type ProductAudienceValue,
+  STUDIO_CREDITS_PER_IMAGE,
+  demographicForCategory,
+} from '@kanchuki/shared';
 import { useQuery } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { AlertTriangle, CheckCircle2, Send, Sparkles, Wand2, X } from 'lucide-react-native';
@@ -34,6 +38,8 @@ interface ProductStudioModalProps {
   // Product context for demographic filter on MODEL tab
   productCategory?: string;
   productName?: string;
+  /** Retailer-set audience; beats the category/name guess, same as the server (RC-221). */
+  productAudience?: ProductAudienceValue | null;
   /** Lets the server drop styles this product may not use (kids, unstitched, bottoms...). */
   productId?: string;
 }
@@ -64,6 +70,7 @@ export function ProductStudioModal({
   onPostToSocial,
   productCategory,
   productName,
+  productAudience,
   productId,
 }: ProductStudioModalProps) {
   // #7: bottom safe-area inset so the GENERATE button never sits under the
@@ -84,7 +91,7 @@ export function ProductStudioModal({
   const modelReason = stylesData?.meta?.model_unavailable_reason ?? null;
 
   // Filter by tab + demographic
-  const demo = demographicForCategory(productCategory, productName);
+  const demo = demographicForCategory(productCategory, productName, productAudience);
   const productStyles = styles.filter((s) => s.tab === 'PRODUCT');
   const modelStyles = styles.filter(
     (s) => s.tab === 'MODEL' && (s.audience.length === 0 || s.audience.includes(demo)),

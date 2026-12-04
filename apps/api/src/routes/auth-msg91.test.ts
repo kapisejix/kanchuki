@@ -40,6 +40,10 @@ const mockVerifyWidgetToken = vi.hoisted(() => vi.fn());
 const mockVerifyStoredOtp = vi.hoisted(() => vi.fn());
 const mockSendOtpViaMsg91 = vi.hoisted(() => vi.fn());
 const mockIsMsg91Configured = vi.hoisted(() => vi.fn());
+const mockWithPhoneSessionLock = vi.hoisted(() =>
+  vi.fn((_phone: string, fn: () => Promise<unknown>) => fn()),
+);
+const mockStaffUpdateMany = vi.hoisted(() => vi.fn());
 
 // Supabase session-issuance surface (admin + signInWithPassword).
 const mockVerifyOtp = vi.hoisted(() => vi.fn());
@@ -52,7 +56,11 @@ vi.mock('@kanchuki/db', () => ({
   prisma: {
     defaultProductCategory: { findMany: vi.fn().mockResolvedValue([]) },
     defaultProductAttribute: { findMany: vi.fn().mockResolvedValue([]) },
-    staff: { findFirst: mockStaffFindFirst, update: mockStaffUpdate },
+    staff: {
+      findFirst: mockStaffFindFirst,
+      update: mockStaffUpdate,
+      updateMany: mockStaffUpdateMany,
+    },
     staffInvite: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     $transaction: vi.fn().mockResolvedValue([]),
     teamMember: { findFirst: mockTeamMemberFindFirst },
@@ -85,6 +93,7 @@ vi.mock('../lib/msg91-otp.js', async (importOriginal) => ({
   sendOtpViaMsg91: mockSendOtpViaMsg91,
   verifyMsg91WidgetToken: mockVerifyWidgetToken,
   verifyStoredOtp: mockVerifyStoredOtp,
+  withPhoneSessionLock: mockWithPhoneSessionLock,
 }));
 
 vi.mock('../plugins/team-auth.js', () => ({
@@ -225,6 +234,92 @@ describe('POST /auth/otp/verify — MSG91 widget token path', () => {
     expect(res.statusCode).toBe(200);
     expect(res.json().data.staff).toMatchObject({ id: 'staff_1', role: 'salesperson' });
     expect(mockRetailerUpsert).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it('mints the session inside the per-phone lock (RC-225)', async () => {
+    let inLock = false;
+    mockWithPhoneSessionLock.mockImplementationOnce(async (_phone, fn) => {
+      inLock = true;
+      try {
+        return await fn();
+      } finally {
+        inLock = false;
+      }
+    });
+    mockSignInWithPassword.mockImplementationOnce(async () => {
+      expect(inLock).toBe(true);
+      return validSession;
+    });
+
+    const app = await buildApp();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/otp/verify',
+      payload: { phone: '9876543210', msg91_token: 'jwt.token.here' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(mockWithPhoneSessionLock).toHaveBeenCalledWith('9876543210', expect.any(Function));
+    expect(mockSignInWithPassword).toHaveBeenCalledTimes(1);
+    await app.close();
+  });
+
+  it('relinks a staff row whose Supabase user was recreated (RC-226)', async () => {
+    const staffRow = {
+      id: 'staff_1',
+      name: 'Counter Staff',
+      role: 'salesperson',
+      retailer_id: 'retailer_a',
+      auth_user_id: 'old-deleted-user',
+      retailer: { id: 'retailer_a', shop_name: 'Sharma Sarees', city: 'Jaipur' },
+    };
+    // First lookup (row already linked to this user) misses, phone lookup hits.
+    mockStaffFindFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(staffRow);
+
+    const app = await buildApp();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/otp/verify',
+      payload: { phone: '9876543210', msg91_token: 'jwt.token.here' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(mockStaffUpdate).toHaveBeenCalledWith({
+      where: { id: 'staff_1' },
+      data: { auth_user_id: 'supabase-user-1' },
+    });
+    // auth_user_id is @unique: any other row holding this user is freed first.
+    expect(mockStaffUpdateMany).toHaveBeenCalledWith({
+      where: { auth_user_id: 'supabase-user-1', id: { not: 'staff_1' } },
+      data: { auth_user_id: null },
+    });
+    await app.close();
+  });
+
+  it('prefers the staff row already linked to this user and leaves it alone (RC-226)', async () => {
+    mockStaffFindFirst.mockResolvedValueOnce({
+      id: 'staff_2',
+      name: 'Counter Staff',
+      role: 'salesperson',
+      retailer_id: 'retailer_b',
+      auth_user_id: 'supabase-user-1',
+      retailer: { id: 'retailer_b', shop_name: 'Gupta Silks', city: 'Surat' },
+    });
+
+    const app = await buildApp();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/otp/verify',
+      payload: { phone: '9876543210', msg91_token: 'jwt.token.here' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data.staff).toMatchObject({ id: 'staff_2' });
+    expect(mockStaffFindFirst.mock.calls[0]?.[0]).toMatchObject({
+      where: { phone: '9876543210', auth_user_id: 'supabase-user-1' },
+    });
+    expect(mockStaffUpdate).not.toHaveBeenCalled();
     await app.close();
   });
 

@@ -385,18 +385,33 @@ export abstract class BaseVisionProviderAdapter implements ProviderAdapter {
 export const SDK_TIMEOUT_MS = 60_000;
 export const SDK_MAX_RETRIES = 1;
 
-const claudeClients = new Map<string, Anthropic>();
-async function getClaudeClient(apiKeyName: string): Promise<Anthropic> {
-  let client = claudeClients.get(apiKeyName);
-  if (!client) {
-    client = new Anthropic({
-      apiKey: (await getSecret(apiKeyName)) ?? '',
-      timeout: SDK_TIMEOUT_MS,
-      maxRetries: SDK_MAX_RETRIES,
-    });
-    claudeClients.set(apiKeyName, client);
-  }
+/**
+ * RC-223: one SDK client per cache key, rebuilt when the key's value changes. getSecret is
+ * read on every call (its own 30 s cache keeps that cheap), so a key rotated in the vault is
+ * picked up within 30 s instead of the old one being used until the next deploy.
+ */
+export async function clientForKey<T>(
+  cache: Map<string, { apiKey: string; client: T }>,
+  cacheKey: string,
+  apiKeyName: string,
+  build: (apiKey: string) => T,
+): Promise<T> {
+  const apiKey = (await getSecret(apiKeyName)) ?? '';
+  const hit = cache.get(cacheKey);
+  if (hit?.apiKey === apiKey) return hit.client;
+  const client = build(apiKey);
+  cache.set(cacheKey, { apiKey, client });
   return client;
+}
+
+const claudeClients = new Map<string, { apiKey: string; client: Anthropic }>();
+function getClaudeClient(apiKeyName: string): Promise<Anthropic> {
+  return clientForKey(
+    claudeClients,
+    apiKeyName,
+    apiKeyName,
+    (apiKey) => new Anthropic({ apiKey, timeout: SDK_TIMEOUT_MS, maxRetries: SDK_MAX_RETRIES }),
+  );
 }
 
 function claudeImageBlocks(images: AiImageInput[]): Anthropic.ImageBlockParam[] {
@@ -467,20 +482,20 @@ export class AnthropicProviderAdapter extends BaseVisionProviderAdapter {
 
 // ─── OpenAI-compatible (OpenAI + OpenRouter/DeepSeek/Mistral/Groq/Together) ─
 
-const openaiClients = new Map<string, OpenAI>();
-async function getOpenAIClient(apiKeyName: string, baseUrl: string | null): Promise<OpenAI> {
-  const cacheKey = `${apiKeyName}|${baseUrl ?? ''}`;
-  let client = openaiClients.get(cacheKey);
-  if (!client) {
-    client = new OpenAI({
-      apiKey: (await getSecret(apiKeyName)) ?? '',
-      timeout: SDK_TIMEOUT_MS,
-      maxRetries: SDK_MAX_RETRIES,
-      ...(baseUrl ? { baseURL: baseUrl } : {}),
-    });
-    openaiClients.set(cacheKey, client);
-  }
-  return client;
+const openaiClients = new Map<string, { apiKey: string; client: OpenAI }>();
+function getOpenAIClient(apiKeyName: string, baseUrl: string | null): Promise<OpenAI> {
+  return clientForKey(
+    openaiClients,
+    `${apiKeyName}|${baseUrl ?? ''}`,
+    apiKeyName,
+    (apiKey) =>
+      new OpenAI({
+        apiKey,
+        timeout: SDK_TIMEOUT_MS,
+        maxRetries: SDK_MAX_RETRIES,
+        ...(baseUrl ? { baseURL: baseUrl } : {}),
+      }),
+  );
 }
 
 function openaiContent(
@@ -605,6 +620,8 @@ async function geminiGenerateContent(
       {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+        // Covers headers and the res.json() body read (RC-219; Claude/OpenAI: RC-079).
+        signal: AbortSignal.timeout(SDK_TIMEOUT_MS),
         body: JSON.stringify({
           contents: [{ role: 'user', parts }],
           generationConfig: {

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 // F-032 Phase A — BFL FLUX Kontext client tests (2026-08-13).
 //
 // Mocked fetch: verifies the submit contract (x-key header, template prompt,
@@ -336,6 +337,17 @@ describe('generateStudioImage', () => {
       demographic: 'mens',
     });
     expect(submitPrompt()).toMatch(/dignified adult Indian man fashion model/);
+  });
+
+  it('MODEL tab uses the product audience for the person clause (RC-221)', async () => {
+    bflReadyOnce();
+    await generateStudioImage('https://img/1.jpg', {
+      prompt: 'On a chic city rooftop at golden hour with string lights.',
+      tab: 'MODEL',
+      product: { name: 'Silk Lehenga', category: 'Lehenga', audience: 'GIRLS' },
+    });
+    expect(submitPrompt()).toMatch(/young Indian girl child model/);
+    expect(submitPrompt()).not.toMatch(/adult Indian woman/);
   });
 
   it('names the garment type so the model is not guessing the cut', async () => {
@@ -939,5 +951,26 @@ describe('downloadCompressAndUpload', () => {
     await expect(
       downloadCompressAndUpload('https://delivery.bfl.ai/x.jpg', 'k.jpg'),
     ).rejects.toThrow(/Failed to fetch studio result: 500/);
+  });
+});
+
+// RC-221 — every product read that feeds the studio gate or the prompt must load `audience`.
+describe('studio product selects include audience (RC-221, source pins)', () => {
+  const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  it('products-studio: GET styles and POST start', () => {
+    const src = read('../routes/products/products-studio.ts');
+    const selects = [...src.matchAll(/prisma\.product\.findFirst\(\{[\s\S]*?\n\s*\}\);/g)];
+    expect(selects.length).toBeGreaterThanOrEqual(2);
+    for (const m of selects) expect(m[0]).toContain('audience: true');
+  });
+  it('products-video-ai PRODUCT_PROFILE_SELECT', () => {
+    const src = read('../routes/products/products-video-ai.ts');
+    const sel = src.slice(src.indexOf('const PRODUCT_PROFILE_SELECT'));
+    expect(sel.slice(0, sel.indexOf('} as const'))).toContain('audience: true');
+  });
+  it('studio-shoot job product select', () => {
+    const src = read('../jobs/studio-shoot.ts');
+    const sel = src.slice(src.indexOf('const product = await prisma.product.findFirst('));
+    expect(sel.slice(0, sel.indexOf('});'))).toContain('audience: true');
   });
 });

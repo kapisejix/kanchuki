@@ -2,6 +2,7 @@
 import { prisma } from '@kanchuki/db';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
+import { inactiveSinceWhere } from '../growth-helpers.js';
 import { requireGrowth } from './growth-campaigns-helpers.js';
 export const growthCampaignReactivationRoutes: FastifyPluginAsync = async (server) => {
   const retailerGuard = async (request: { retailerId: string }) =>
@@ -18,17 +19,16 @@ export const growthCampaignReactivationRoutes: FastifyPluginAsync = async (serve
       .safeParse(request.body ?? {});
     const inactiveDays = body.success ? body.data.inactive_days : 60;
 
-    const _cutoff = new Date(Date.now() - inactiveDays * 24 * 60 * 60 * 1000);
-    // CustomerInteraction was dropped in the 2026-08-31 teardown, so this is
-    // always empty; typed rather than `any[]` so the `.map` below stays checked.
-    const active: { customer_id: string | null }[] = [];
-    const activeIds = new Set(active.map((a) => a.customer_id));
-
-    const customers = await prisma.customer.findMany({
-      where: { retailer_id: retailerId, deleted_at: null, consent_given: true },
-      select: { id: true, name: true, phone: true, total_spent: true, last_visit_at: true },
+    // RC-212: the window is now part of the query (was computed and discarded).
+    const inactive = await prisma.customer.findMany({
+      where: {
+        retailer_id: retailerId,
+        deleted_at: null,
+        consent_given: true,
+        ...inactiveSinceWhere(inactiveDays),
+      },
+      select: { id: true, total_spent: true },
     });
-    const inactive = customers.filter((c) => !activeIds.has(c.id));
 
     // Split into VIP (ever spent >= ₹2,000) vs regular for template variety.
     const vip = inactive.filter((c) => (c.total_spent ?? 0) >= 200_000);

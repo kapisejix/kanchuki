@@ -128,23 +128,17 @@ export const prisma = globalForPrisma.prisma ?? buildPrimaryClient();
 
 if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma;
 
-// ─── Graceful shutdown ────────────────────────────────────────────────────
-// On SIGTERM/SIGINT (Railway sends SIGTERM on deploy/stop), disconnect all
-// pools cleanly so in-flight queries can finish and connections are released.
+// ─── Shutdown ─────────────────────────────────────────────────────────────
+// The app owns process signals (apps/api/src/lib/graceful-shutdown.ts), not this
+// library: a SIGTERM/SIGINT listener here cancelled Node's default exit, so the API
+// (and every script importing @kanchuki/db) kept running after the signal (RC-220).
 
-function gracefulShutdown() {
-  console.info('[db] Shutting down — disconnecting Prisma pool…');
-  void prisma.$disconnect();
-  if (globalForPrisma.replicaPrisma) void globalForPrisma.replicaPrisma.$disconnect();
-  if (globalForPrisma.purgePrisma) void globalForPrisma.purgePrisma.$disconnect();
-}
-
-// Register once (idempotent — safe if client.ts is imported multiple times)
-const shutdownKey = '__prisma_shutdown_registered';
-if (!(globalThis as Record<string, unknown>)[shutdownKey]) {
-  (globalThis as Record<string, unknown>)[shutdownKey] = true;
-  process.on('SIGTERM', gracefulShutdown);
-  process.on('SIGINT', gracefulShutdown);
+export async function disconnectPrisma(): Promise<void> {
+  await Promise.allSettled([
+    prisma.$disconnect(),
+    globalForPrisma.replicaPrisma?.$disconnect(),
+    globalForPrisma.purgePrisma?.$disconnect(),
+  ]);
 }
 
 // ─── Read-replica client ─────────────────────────────────────────────────

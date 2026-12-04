@@ -666,8 +666,14 @@ export const collectionRoutes: FastifyPluginAsync = async (server) => {
           public_slug: true,
         },
       }),
+      // RC-208: DPDP — only customers who opted in, same gate as campaign send.
       prisma.customer.findMany({
-        where: { id: { in: body.data.customer_ids }, retailer_id: retailerId, deleted_at: null },
+        where: {
+          id: { in: body.data.customer_ids },
+          retailer_id: retailerId,
+          deleted_at: null,
+          consent_given: true,
+        },
         select: { id: true, name: true, phone: true },
       }),
     ]);
@@ -731,6 +737,8 @@ export const collectionRoutes: FastifyPluginAsync = async (server) => {
       ];
     });
 
-    return reply.status(200).send({ data: { sent, failed_count: failed.length, failed } });
+    // skipped = picked but not messaged (no consent, deleted, or not this shop's).
+    const skipped = new Set(body.data.customer_ids).size - customers.length;
+    return reply.status(200).send({ data: { sent, failed_count: failed.length, failed, skipped } });
   });
 };
