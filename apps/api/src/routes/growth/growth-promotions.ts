@@ -5,7 +5,7 @@ import { hasFeature } from '../../lib/features.js';
 import { featureUnavailable, notFound, validationError } from '../../plugins/error-handler.js';
 import { applyPromotionDiscount, isPromotionEligible } from './growth-helpers.js';
 
-const PromotionFieldsSchema = z.object({
+export const PromotionFieldsSchema = z.object({
   code: z
     .string()
     .min(2)
@@ -13,7 +13,8 @@ const PromotionFieldsSchema = z.object({
     .transform((v) => v.trim().toUpperCase().replace(/\s+/g, '_')),
   discount_type: z.enum(['PERCENT', 'FIXED']),
   discount_value: z.number().int().min(1),
-  min_order_paise: z.number().int().min(0).optional(),
+  // RC-227: null clears the minimum (PATCH passes it through; create stores ?? null).
+  min_order_paise: z.number().int().min(0).nullish(),
   product_ids: z.array(z.string()).max(100).optional(),
   starts_at: z.string().datetime().optional(),
   ends_at: z.string().datetime().optional(),

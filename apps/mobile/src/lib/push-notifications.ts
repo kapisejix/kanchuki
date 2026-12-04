@@ -40,6 +40,7 @@ export async function registerForPush(): Promise<string | null> {
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync(ENQUIRY_CHANNEL, {
         name: 'New enquiries',
+        // eslint-disable-next-line import/namespace -- false positive on expo-notifications 58 compiled enum; tsc checks it
         importance: Notifications.AndroidImportance.HIGH,
       });
     }

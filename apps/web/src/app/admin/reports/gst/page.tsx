@@ -47,7 +47,7 @@ type RetailerBreakdown = {
   shop_name: string;
   city: string;
   gstin: string | null;
-  orders: number;
+  payments: number;
   taxable: number;
   gst: number;
   sales: number;
@@ -55,7 +55,6 @@ type RetailerBreakdown = {
 
 type Transaction = {
   id: string;
-  customer: string;
   taxable: number;
   gst: number;
   total: number;
@@ -66,6 +65,7 @@ type Transaction = {
   gstin: string | null;
 };
 
+const FIRST_YEAR = 2020; // API rejects earlier years (admin-gst.ts year min)
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const containerVariants = {
@@ -204,16 +204,26 @@ export default function GstReportPage() {
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => setYear((y) => y - 1)}
-                className="p-2 rounded-lg hover:bg-gray-100"
+                onClick={() => {
+                  setYear((y) => y - 1);
+                  setPage(1);
+                }}
+                disabled={year <= FIRST_YEAR}
+                aria-label="Previous year"
+                className="p-2 rounded-lg hover:bg-gray-100 disabled:opacity-40"
               >
                 <ChevronLeft size={16} />
               </button>
               <span className="text-sm font-medium px-2">{year}</span>
               <button
                 type="button"
-                onClick={() => setYear((y) => y + 1)}
-                className="p-2 rounded-lg hover:bg-gray-100"
+                onClick={() => {
+                  setYear((y) => y + 1);
+                  setPage(1);
+                }}
+                disabled={year >= new Date().getFullYear()}
+                aria-label="Next year"
+                className="p-2 rounded-lg hover:bg-gray-100 disabled:opacity-40"
               >
                 <ChevronRight size={16} />
               </button>
@@ -323,7 +333,7 @@ export default function GstReportPage() {
                     <tr className="border-b border-gray-100 bg-gray-50/50">
                       <th className="text-left px-6 py-3 font-medium text-gray-500">Retailer</th>
                       <th className="text-left px-6 py-3 font-medium text-gray-500">GSTIN</th>
-                      <th className="text-right px-6 py-3 font-medium text-gray-500">Orders</th>
+                      <th className="text-right px-6 py-3 font-medium text-gray-500">Payments</th>
                       <th className="text-right px-6 py-3 font-medium text-gray-500">Taxable</th>
                       <th className="text-right px-6 py-3 font-medium text-gray-500">GST</th>
                       <th className="text-right px-6 py-3 font-medium text-gray-500">Sales</th>
@@ -342,7 +352,7 @@ export default function GstReportPage() {
                         <td className="px-6 py-3 text-gray-500 font-mono text-xs">
                           {r.gstin ?? '—'}
                         </td>
-                        <td className="px-6 py-3 text-right text-gray-500">{r.orders}</td>
+                        <td className="px-6 py-3 text-right text-gray-500">{r.payments}</td>
                         <td className="px-6 py-3 text-right text-gray-500">{fmtINR(r.taxable)}</td>
                         <td className="px-6 py-3 text-right font-medium text-emerald-600">
                           {fmtINR(r.gst)}
@@ -372,7 +382,6 @@ export default function GstReportPage() {
                   <thead>
                     <tr className="border-b border-gray-100 bg-gray-50/50">
                       <th className="text-left px-6 py-3 font-medium text-gray-500">Date</th>
-                      <th className="text-left px-6 py-3 font-medium text-gray-500">Customer</th>
                       <th className="text-left px-6 py-3 font-medium text-gray-500">Retailer</th>
                       <th className="text-right px-6 py-3 font-medium text-gray-500">Taxable</th>
                       <th className="text-right px-6 py-3 font-medium text-gray-500">GST</th>
@@ -384,7 +393,6 @@ export default function GstReportPage() {
                     {transactions.map((t) => (
                       <tr key={t.id} className="border-b border-gray-50 hover:bg-gray-50/50">
                         <td className="px-6 py-3 text-gray-500">{fmtDate(t.date)}</td>
-                        <td className="px-6 py-3 text-gray-900">{t.customer}</td>
                         <td className="px-6 py-3 text-gray-500">{t.retailer}</td>
                         <td className="px-6 py-3 text-right text-gray-500">{fmtINR(t.taxable)}</td>
                         <td className="px-6 py-3 text-right text-emerald-600">{fmtINR(t.gst)}</td>
