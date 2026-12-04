@@ -231,6 +231,14 @@
 - **Fix:** add `consent_given: true` to the `where`. The response gains `skipped` = distinct ids picked minus customers messaged, so the app can say why fewer were sent. Existing clients ignore the extra field.
 - **Proof:** `collections-bulk-send.test.ts` sends to one consented and one non-consented customer; asserts the query carries `consent_given: true`, exactly one Meta call to the consented number, and `{ sent: 1, skipped: 1 }`. Red on old code. **Limits:** mobile does not show `skipped` yet.
 
+## RC-202 — A failed token refresh on a bad network logged out and lost offline bills
+
+- **Component:** `apps/mobile/src/lib/api/client.ts` (`refreshAccessToken`, the 401 branch of `request()`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#10). If the access token expired during a Railway redeploy (502) or on flaky 3G, the retailer was logged out, and offline sales that had not synced yet were deleted.
+- **Root cause:** `refreshAccessToken` returned `null` for every failure: any non-ok status and any fetch throw. `request()` treats `null` as "session dead", so it cleared the tokens and called `redirectToAuth()`. The auth listener then runs `clearPersistedCache()` → `clearQueue()`, which deletes the offline queue.
+- **Fix:** `null` now means only "no refresh token stored" or "API rejected it" (400/401/403). Every other failure (5xx, 429, 408, network) throws. `request()` turns that into `ApiError('NETWORK_ERROR', …, 0)` and keeps the tokens and the queue. The single-flight `refreshPromise` is reset in `finally`, so a rejected refresh cannot get stuck.
+- **Proof:** `src/lib/api/client.refresh.test.ts` (10 cases). 502/503/429/408 and network error → NETWORK_ERROR, no logout, no redirect (red on old code). After a transient failure the next 401 refreshes again. 401/403/400 and a missing refresh token still log out. **Limits:** mocked; not device-tested. The API `/auth/refresh` returns 401 when Supabase itself is unreachable, so a Supabase outage still logs out (follow-up).
+
 ## RC-201 — GST periods, invoice FY and invoice date used server time, not IST
 
 - **Component:** `apps/api/src/routes/admin/admin-gst.ts`, `apps/api/src/routes/growth/growth-gst.ts`, `apps/api/src/lib/gst-invoice-number.ts` (`getFinancialYear`), `apps/api/src/jobs/generate-gst-invoice.ts` (`formatInvoiceDate`).
