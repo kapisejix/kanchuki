@@ -107,6 +107,9 @@ export async function completeLogin(result: VerifyOtpResult) {
     }
   } catch (err) {
     console.error('[auth] Error in completeLogin:', err);
+    // RC-207: rethrow — callers show the error and re-enable Verify. Swallowing it left
+    // the user on a dead OTP screen with no message.
+    throw err;
   }
 }
 
@@ -188,15 +191,18 @@ export default function OtpScreen() {
       if (msg91 && reqId) {
         // Real OTP flow: the widget verifies the code client-side and returns
         // an access token; the API re-confirms it with MSG91 server-side.
+        // RC-206: only the WIDGET call may fall back to legacy verify. A backend error
+        // (409/429/500) must reach the outer catch — the legacy path would 401 on the
+        // already-consumed code and tell the user their correct OTP was wrong.
+        let accessToken: string | undefined;
         try {
-          const response = await verifyMsg91Otp(reqId, code);
-          const accessToken = extractMsg91AccessToken(response);
-          if (accessToken) {
-            await verifyWithMsg91Token(digits, accessToken);
-            verified = true;
-          }
+          accessToken = extractMsg91AccessToken(await verifyMsg91Otp(reqId, code));
         } catch (widgetErr) {
           console.warn('[auth] MSG91 widget verify failed, trying API verify:', widgetErr);
+        }
+        if (accessToken) {
+          await verifyWithMsg91Token(digits, accessToken);
+          verified = true;
         }
       }
       if (!verified) {
@@ -204,7 +210,6 @@ export default function OtpScreen() {
         await completeLogin(result);
       }
     } catch (err) {
-      isVerifyingRef.current = false;
       // Don't blanket-label every failure "Incorrect OTP" — a 500 (e.g. the
       // phone number still being released after account deletion) or a 409 is
       // NOT a wrong code, and clearing the input to retype would mislead.
@@ -234,6 +239,7 @@ export default function OtpScreen() {
         );
       }
     } finally {
+      isVerifyingRef.current = false; // RC-207: every exit, incl. early returns
       setLoading(false);
     }
   };
@@ -286,7 +292,8 @@ export default function OtpScreen() {
   // before it commits and send two SMS (RC-120, same shape as RC-015).
   const resendingRef = useRef(false);
   const handleResend = async () => {
-    if (!phone || resendTimer > 0 || resendingRef.current) return;
+    // RC-205: the staff-invite flow has no `phone` param (server owns it) — only invite_token.
+    if ((!phone && !invite_token) || resendTimer > 0 || resendingRef.current) return;
     resendingRef.current = true;
     setResending(true);
     try {

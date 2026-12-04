@@ -5,7 +5,7 @@ import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
-import { dbHealthCheck } from '@kanchuki/db';
+import { dbHealthCheck, disconnectPrisma } from '@kanchuki/db';
 import { createClient } from '@supabase/supabase-js';
 import Fastify from 'fastify';
 import {
@@ -15,7 +15,8 @@ import {
   startSchemaDriftRecheck,
 } from './lib/schema-drift.js';
 
-import { getRedis, startWorkers } from './jobs/index.js';
+import { getRedis, startWorkers, stopWorkers } from './jobs/index.js';
+import { registerShutdown } from './lib/graceful-shutdown.js';
 import { authPlugin } from './plugins/auth.js';
 import { parseJsonAllowEmpty } from './plugins/empty-json-body.js';
 import { errorHandler } from './plugins/error-handler.js';
@@ -71,9 +72,11 @@ if (!process.env.WEB_URL) {
 
 const server = Fastify({
   logger: process.env.NODE_ENV === 'development' ? { transport: { target: 'pino-pretty' } } : true,
-  // Trust Railway's internal proxy so request.ip returns the real client IP
-  // in audit logs instead of the proxy's internal address (10.x.x.x).
-  trustProxy: process.env.NODE_ENV === 'production',
+  // Trust exactly one hop (Railway's edge; api.kanchuki.app CNAMEs straight to
+  // *.up.railway.app, no CDN in front). `true` trusted every hop, so request.ip was the
+  // client-controlled leftmost X-Forwarded-For entry: a spoofed header passed the admin
+  // IP allowlist and escaped every per-IP rate limit. Add a hop if a CDN is ever put in front.
+  trustProxy: process.env.NODE_ENV === 'production' ? 1 : false,
 });
 
 // Tolerate an empty `application/json` body (parse as {}) instead of Fastify
@@ -243,6 +246,11 @@ async function start(): Promise<void> {
     // expects an unapplied migration is visible to it. Capped at 3 s; never throws.
     await Promise.race([checkSchemaDrift(), new Promise((r) => setTimeout(r, 3000))]);
     await server.listen({ port, host: '0.0.0.0' });
+    // RC-220: stop taking requests + jobs, let in-flight ones finish, then release pools and exit.
+    registerShutdown([
+      [() => server.close(), () => stopWorkers()],
+      [() => getRedis().quit(), () => disconnectPrisma()],
+    ]);
     startSchemaDriftRecheck();
     server.log.info(`API running on port ${port}`);
   } catch (err) {

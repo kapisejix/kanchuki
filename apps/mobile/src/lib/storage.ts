@@ -15,9 +15,18 @@ function withTimeout<T>(promise: Promise<T>, fallback: T, ms = 3000): Promise<T>
   ]);
 }
 
+const TIMED_OUT = Symbol('timed-out');
+
 export async function getItem(key: string): Promise<string | null> {
   if (!cache.has(key)) {
-    cache.set(key, await withTimeout(SecureStore.getItemAsync(key), null));
+    const value = await withTimeout<string | null | typeof TIMED_OUT>(
+      SecureStore.getItemAsync(key),
+      TIMED_OUT,
+    );
+    // RC-204: a timeout is "unknown", not "absent" — don't cache it, next call re-reads.
+    if (value === TIMED_OUT) return null;
+    // RC-204: a setItem/deleteItem that landed while this read was in flight wins.
+    if (!cache.has(key)) cache.set(key, value);
   }
   return cache.get(key) ?? null;
 }

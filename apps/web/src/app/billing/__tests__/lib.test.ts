@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { formatDate, planLabel, planPriceLabel, planStatusLabel } from '../lib';
+import {
+  formatDate,
+  hasLiveSubscription,
+  planLabel,
+  planPriceLabel,
+  planStatusLabel,
+} from '../lib';
 
 describe('billing plan helpers', () => {
   it('labels plans from enum keys', () => {
@@ -32,5 +38,17 @@ describe('billing plan helpers', () => {
     expect(formatDate(null)).toBe('—');
     expect(formatDate(undefined)).toBe('—');
     expect(formatDate('not-a-date')).toBe('—');
+  });
+
+  // RC-215: the API refuses a new plan while a TRIAL/ACTIVE/PAST_DUE row exists, so the
+  // page must offer Cancel (and lock the plan cards) in exactly those states.
+  it('treats TRIAL, ACTIVE and PAST_DUE subscription rows as live', () => {
+    expect(['TRIAL', 'ACTIVE', 'PAST_DUE'].map(hasLiveSubscription)).toEqual([true, true, true]);
+    expect(['CANCELLED', 'COMPLETED', null, undefined].map(hasLiveSubscription)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 });

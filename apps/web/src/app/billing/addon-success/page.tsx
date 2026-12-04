@@ -25,6 +25,9 @@ function StatusContent() {
   }, []);
 
   const isSuccess = status === 'success';
+  // RC-238: `failed` is definitive (Razorpay failed it, or the amount was wrong) — nothing was
+  // credited. Only `error` / `unknown` are the "we couldn't confirm" case.
+  const isFailed = status === 'failed';
 
   return (
     <div className="min-h-dvh bg-gradient-to-br from-sand-50 via-cotton to-sand-100 flex items-center justify-center p-4 sm:p-8">
@@ -95,7 +98,7 @@ function StatusContent() {
                 ) : (
                   <>
                     <HelpCircle size={12} />
-                    Status Unknown
+                    {isFailed ? 'Payment Failed' : 'Status Unknown'}
                   </>
                 )}
               </span>
@@ -108,12 +111,14 @@ function StatusContent() {
               transition={{ delay: 0.5, duration: 0.4 }}
             >
               <h1 className="text-xl sm:text-2xl font-bold text-ink-900 mt-4">
-                {isSuccess ? 'Addon Purchased!' : "We're Not Sure"}
+                {isSuccess ? 'Addon Purchased!' : isFailed ? 'Purchase Failed' : "We're Not Sure"}
               </h1>
               <p className="text-sm text-ink-500 mt-2 leading-relaxed max-w-xs mx-auto">
                 {isSuccess
                   ? 'Your addon units have been credited to your account. You can start using them right away.'
-                  : "We couldn't confirm your purchase status. Your account may already be credited. If not, please contact support."}
+                  : isFailed
+                    ? 'This addon purchase did not go through, and nothing was credited. If money left your account, please contact support.'
+                    : "We couldn't confirm your purchase status. Your account may already be credited. If not, please contact support."}
               </p>
             </motion.div>
 
@@ -144,7 +149,9 @@ function StatusContent() {
                   <p className="text-xs text-ink-500 mt-0.5">
                     {isSuccess
                       ? 'Credited instantly — check your billing dashboard'
-                      : 'Please verify in your billing dashboard'}
+                      : isFailed
+                        ? 'Not credited — you can try again from billing'
+                        : 'Please verify in your billing dashboard'}
                   </p>
                 </div>
               </div>
@@ -169,7 +176,9 @@ function StatusContent() {
             {!isSuccess && (
               <a
                 href={
-                  'mailto:support@kanchuki.app?subject=Addon Purchase Issue&body=Please check my recent addon purchase — I was redirected to an unknown status page.'
+                  isFailed
+                    ? 'mailto:support@kanchuki.app?subject=Addon Purchase Issue&body=My recent addon purchase failed. Please check whether I was charged.'
+                    : 'mailto:support@kanchuki.app?subject=Addon Purchase Issue&body=Please check my recent addon purchase — I was redirected to an unknown status page.'
                 }
                 className="w-full bg-white hover:bg-sand-50 text-ink-700 text-sm font-medium px-5 py-3 rounded-2xl border border-sand-200 transition-all active:scale-[0.98] flex items-center justify-center gap-2"
               >

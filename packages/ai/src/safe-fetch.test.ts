@@ -131,3 +131,40 @@ describe('ssrfSafeFetch — reserved ranges (H5-4)', () => {
     },
   );
 });
+
+// RC-219 — the abort timer used to be cleared once headers arrived, so a server
+// that sent headers and then dripped the body hung readCappedBuffer forever.
+describe('ssrfSafeFetch deadline covers the body read (RC-219)', () => {
+  // Body that never ends on its own but errors when the fetch signal aborts,
+  // the way undici's body stream does.
+  function dripResponse(signal: AbortSignal | null | undefined): Response {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1]));
+        signal?.addEventListener('abort', () => controller.error(signal.reason));
+      },
+    });
+    return new Response(body, { status: 200 });
+  }
+
+  it('aborts a slow-drip body once the deadline passes', async () => {
+    mockLookup.mockResolvedValue([{ address: '93.184.216.34', family: 4 }]);
+    vi.mocked(fetch).mockImplementation(async (_url, init) => dripResponse(init?.signal));
+    const res = await ssrfSafeFetch('http://cdn.example.com/drip.jpg', undefined, undefined, 50);
+    await expect(readCappedBuffer(res)).rejects.toThrow();
+  });
+
+  it('defaults to a 60 s deadline and lets a caller signal win', async () => {
+    mockLookup.mockResolvedValue([{ address: '93.184.216.34', family: 4 }]);
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({ ok: true }));
+    const spy = vi.spyOn(AbortSignal, 'timeout');
+    await ssrfSafeFetch('http://cdn.example.com/a.jpg');
+    expect(spy).toHaveBeenCalledWith(60_000);
+    spy.mockClear();
+    const own = new AbortController().signal;
+    await ssrfSafeFetch('http://cdn.example.com/b.jpg', { signal: own });
+    expect(spy).not.toHaveBeenCalled();
+    expect(vi.mocked(fetch).mock.calls[1]?.[1]?.signal).toBe(own);
+    spy.mockRestore();
+  });
+});

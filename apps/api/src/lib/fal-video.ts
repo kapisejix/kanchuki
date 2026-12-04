@@ -26,6 +26,8 @@ const FFMPEG_BIN = process.env.FFMPEG_BIN ?? (ffmpegPath as unknown as string) ?
 const FAL_BASE = 'https://queue.fal.run';
 /** A 10 s 1080p clip can pass the 25 MB photo cap; ffmpeg re-encodes it down anyway. */
 const MAX_CLIP_BYTES = 100 * 1024 * 1024;
+// Total deadline for the clip download, body included (RC-219); 100 MB needs more than the 60 s default.
+const CLIP_DOWNLOAD_TIMEOUT_MS = 120_000;
 const FFMPEG_TIMEOUT_MS = 120_000;
 
 /** status_url / response_url from Fal's reply are fetched with our API key: Fal's own https hosts only. */
@@ -428,7 +430,12 @@ export async function generateImageToVideo(
 
   let info: RawClipInfo | null = null;
   try {
-    const res = await ssrfSafeFetch(falVideoUrl, undefined, MAX_CLIP_BYTES);
+    const res = await ssrfSafeFetch(
+      falVideoUrl,
+      undefined,
+      MAX_CLIP_BYTES,
+      CLIP_DOWNLOAD_TIMEOUT_MS,
+    );
     if (!res.ok) {
       throw new AppError('AI_VIDEO_FAILED', `Failed to fetch Fal video: ${res.status}`, 502);
     }

@@ -38,6 +38,12 @@ export function planStatusLabel(status?: string | null): string {
   }
 }
 
+// Mirrors POST /billing/subscription's block list: a row in any of these states is
+// still live at Razorpay, so the retailer must cancel it before picking another plan.
+export function hasLiveSubscription(status?: string | null): boolean {
+  return status === 'TRIAL' || status === 'ACTIVE' || status === 'PAST_DUE';
+}
+
 export function formatDate(iso?: string | null): string {
   if (!iso) return '—';
   const d = new Date(iso);

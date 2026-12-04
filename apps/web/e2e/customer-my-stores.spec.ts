@@ -274,6 +274,28 @@ test.beforeAll(async () => {
       return;
     }
 
+    // MSG91 login widget config (#359): every page with a login form asks the
+    // API from the browser. The real route always answers 200; all-null = unset,
+    // which keeps the classic OTP form (auth.ts widget-config).
+    if (path === '/v1/auth/otp/widget-config' && req.method === 'GET') {
+      json(res, 200, {
+        data: {
+          widget_id: null,
+          token_auth: null,
+          widget_id_mobile: null,
+          token_auth_mobile: null,
+        },
+      });
+      return;
+    }
+
+    // /my-profile's StylePassport (#368) reads the saved My Style profile through
+    // /api/my-style/profile. Nothing saved = the real API's all-null reply.
+    if (path === '/v1/public/my-style/profile' && req.method === 'GET') {
+      json(res, 200, { data: { style_profile: null, measurements: null, taste: null } });
+      return;
+    }
+
     // F-036 PushOptIn on /my-stores asks for the VAPID key. CI has none, and the
     // real API answers 200 with a null key then (passport-push.ts), which hides the offer.
     if (path === '/v1/public/passport/push/key') {
