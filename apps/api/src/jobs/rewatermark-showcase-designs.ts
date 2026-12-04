@@ -32,7 +32,7 @@ import { prisma } from '@kanchuki/db';
 import { R2_PATHS } from '@kanchuki/shared';
 import { createId } from '@paralleldrive/cuid2';
 import { watermarkShowcaseDesign } from '../lib/showcase-watermark.js';
-import { getMaintenanceQueue } from './queue.js';
+import { getMaintenanceHeavyQueue } from './queue.js';
 
 // Only ever delete keys under the owner prefix this module could have
 // minted as finals — never an admin-typed or foreign key.
@@ -52,11 +52,11 @@ export interface RewatermarkShowcaseDesignsResult {
   skipped_unconfigured: boolean;
 }
 
-/** Enqueue a re-watermark pass on the shared maintenance queue. */
+/** Enqueue a re-watermark pass on the heavy maintenance queue (RC-224). */
 export async function addRewatermarkShowcaseDesignsJob(
   data?: RewatermarkShowcaseDesignsJobData,
 ): Promise<void> {
-  await getMaintenanceQueue().add('rewatermark-showcase-designs', data ?? {}, {
+  await getMaintenanceHeavyQueue().add('rewatermark-showcase-designs', data ?? {}, {
     attempts: 3,
     backoff: { type: 'exponential', delay: 10_000 },
     removeOnComplete: { count: 20 },
