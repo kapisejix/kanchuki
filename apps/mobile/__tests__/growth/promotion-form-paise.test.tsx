@@ -122,4 +122,29 @@ describe('promotion-form FIXED discount paise (RC-200)', () => {
       expect.objectContaining({ discount_value: 50000 }),
     );
   });
+
+  // RC-228 (#36): clearing the minimum must send null; omitting it left the old minimum.
+  it('edit that clears the minimum order sends min_order_paise null', async () => {
+    m.params = { id: 'p1' };
+    m.existing = {
+      id: 'p1',
+      code: 'MIN1000',
+      discount_type: 'PERCENT',
+      discount_value: 10,
+      min_order_paise: 100000,
+      is_active: true,
+    };
+    const t = await renderForm();
+    const minInput = t.root.findAll(
+      (n: Node) => n.type === TextInput && n.props.value === '1000',
+    )[0];
+    await act(async () => {
+      minInput?.props.onChangeText('');
+    });
+    await save(t);
+    expect(m.updatePromotion).toHaveBeenCalledWith(
+      'p1',
+      expect.objectContaining({ min_order_paise: null }),
+    );
+  });
 });

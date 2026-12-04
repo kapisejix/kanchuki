@@ -110,7 +110,8 @@ export default function PromotionFormScreen() {
       code: code.trim(),
       discount_type: discountType,
       discount_value: discountType === 'FIXED' ? value * 100 : value,
-      ...(min > 0 ? { min_order_paise: min } : {}),
+      // RC-228: 0/blank sends null so an edit removes an old minimum.
+      min_order_paise: min > 0 ? min : null,
       is_active: isActive,
     };
     setSaving(true);

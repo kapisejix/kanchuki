@@ -64,6 +64,13 @@
 - **Fix:** both shallow-merge onto the stored object (`existing.metadata` in PUT; `metadata` added to tag-product's `current` select). Sent keys win; nested objects are replaced, not deep-merged.
 - **Proof:** `tag-product.test.ts` "merges design_number into existing metadata instead of replacing it"; `products-size-chart.test.ts` "metadata on update" (merge, no prior metadata, not sent → untouched). **Limits:** mocked Prisma; read-then-write, so a translate running at the same instant can still lose a key (no row lock). Rows already wiped are not restored.
 
+## RC-228 — Mobile edit screens sent undefined for emptied fields
+
+- **Component:** `apps/mobile/app/customer/[id].tsx`, `app/growth/promotion-form.tsx`, `app/settings/index.tsx`, `src/hooks/useProductDetailForm.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#36). Emptying a field and saving kept the old value.
+- **Root cause:** payloads used `value || undefined` (promo: `...(min > 0 ? {...} : {})`), and `JSON.stringify` drops undefined, so the API never saw the change.
+- **Fix:** emptied fields send `null` (trimmed); customer `usual_size ?? null`. Settings: `Retailer.city` is NOT NULL, so save is disabled while city is blank instead of silently keeping the old one. Also: GST year arrows clamp to 2020..current year and disable at the bounds; ProductStudioModal takes `productAudience` so the model filter matches the server.
+- **Proof:** `promotion-form-paise.test.tsx` +1 (clearing the minimum sends null), red first; mobile suite 69 files / 740 passed, tsc clean. **Limits:** customer/settings/product payloads have no render test (one-line changes). Needs RC-227 deployed first, then a mobile build.
 ## RC-227 — Update schemas rejected null, so cleared fields kept old values
 
 - **Component:** `apps/api/src/routes/customers.ts`, `growth/growth-promotions.ts`, `products/products-helpers.ts`.
