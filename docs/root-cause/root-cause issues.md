@@ -12,6 +12,14 @@
 
 > **Split 2026-09-26:** this file grew past the 150k-char doc limit. RC-030 and older now live in [`root-cause issues (part 2, RC-030 and older).md`](./root-cause%20issues%20%28part%202%2C%20RC-030%20and%20older%29.md). Same tracker, same rules (see `README.md`) — split only, no content changed or dropped.
 
+## RC-239 — A GET in flight during logout re-cached the old account's data
+
+- **Component:** `apps/mobile/src/lib/request-cache.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#44). Log out while a GET is on the wire; it finishes after `clearRequestCache()` and writes its response into the cache. The key is method + URL + body with no auth, so the next account signed in on the same phone is served the previous account's response until the TTL (30 s + jitter) runs out. Same race after a mutation: a pre-mutation GET snapshot was cached after the mutation cleared the cache.
+- **Root cause:** `cache.set` ran unconditionally when the response arrived; nothing tied a response to the cache state at the time the request started. `finally` also deleted the in-flight key even if a newer request owned it after a clear.
+- **Fix:** a module `generation` counter bumped by `invalidateAll()` (used by `clearRequestCache()` and the mutation clear). Each request records the generation it started in and only caches if it is unchanged, checked again after the body is read. In-flight cleanup moved out of the request body and only deletes the entry if it is still this request's promise.
+- **Proof:** `request-cache.test.ts` +3: GET finishing after clear is not cached; GET finishing after a mutation is not cached (both red before); a GET started after the clear still dedupes and caches. **Limits:** no device test; key still has no auth component (the generation check covers logout because logout calls `clearRequestCache()`).
+
 ## RC-238 — A failed add-on payment told the retailer it "may already be credited"
 
 - **Component:** `apps/web/src/app/billing/addon-success/page.tsx`.
@@ -64,6 +72,13 @@
 - **Fix:** both shallow-merge onto the stored object (`existing.metadata` in PUT; `metadata` added to tag-product's `current` select). Sent keys win; nested objects are replaced, not deep-merged.
 - **Proof:** `tag-product.test.ts` "merges design_number into existing metadata instead of replacing it"; `products-size-chart.test.ts` "metadata on update" (merge, no prior metadata, not sent → untouched). **Limits:** mocked Prisma; read-then-write, so a translate running at the same instant can still lose a key (no row lock). Rows already wiped are not restored.
 
+## RC-228 — Mobile edit screens sent undefined for emptied fields
+
+- **Component:** `apps/mobile/app/customer/[id].tsx`, `app/growth/promotion-form.tsx`, `app/settings/index.tsx`, `src/hooks/useProductDetailForm.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#36). Emptying a field and saving kept the old value.
+- **Root cause:** payloads used `value || undefined` (promo: `...(min > 0 ? {...} : {})`), and `JSON.stringify` drops undefined, so the API never saw the change.
+- **Fix:** emptied fields send `null` (trimmed); customer `usual_size ?? null`. Settings: `Retailer.city` is NOT NULL, so save is disabled while city is blank instead of silently keeping the old one. Also: GST year arrows clamp to 2020..current year and disable at the bounds; ProductStudioModal takes `productAudience` so the model filter matches the server.
+- **Proof:** `promotion-form-paise.test.tsx` +1 (clearing the minimum sends null), red first; mobile suite 69 files / 740 passed, tsc clean. **Limits:** customer/settings/product payloads have no render test (one-line changes). Needs RC-227 deployed first, then a mobile build.
 ## RC-227 — Update schemas rejected null, so cleared fields kept old values
 
 - **Component:** `apps/api/src/routes/customers.ts`, `growth/growth-promotions.ts`, `products/products-helpers.ts`.
@@ -224,6 +239,54 @@
 - **Fix:** add `consent_given: true` to the `where`. The response gains `skipped` = distinct ids picked minus customers messaged, so the app can say why fewer were sent. Existing clients ignore the extra field.
 - **Proof:** `collections-bulk-send.test.ts` sends to one consented and one non-consented customer; asserts the query carries `consent_given: true`, exactly one Meta call to the consented number, and `{ sent: 1, skipped: 1 }`. Red on old code. **Limits:** mobile does not show `skipped` yet.
 
+## RC-207 — A failed session save after a correct OTP left a dead Verify button
+
+- **Component:** `apps/mobile/app/auth/otp.tsx` (`completeLogin`, `handleVerify`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#35). If a SecureStore write fails after the OTP is accepted, nothing is shown and Verify no longer responds until the user leaves the screen.
+- **Root cause:** `completeLogin` wrapped its body in a try/catch that only `console.error`'d, so `handleVerify` saw success and showed nothing. `isVerifyingRef` was reset only in `handleVerify`'s catch (never on success or the `!phone` early return), so the guard at the top of `handleVerify` blocked every later attempt.
+- **Fix:** `completeLogin` logs and rethrows; `isVerifyingRef` is reset in `finally`. The auto-verify callers already `.catch` the rejection.
+- **Proof:** `__tests__/auth/otp-screen.test.tsx` "RC-207" case: `setToken` throws → `showError` called, and a second Verify press calls the API again (red on old code). **Limits:** mocked; not device-tested. A write failing after `setToken` leaves a partial session, and retrying hits the consumed OTP (401).
+
+## RC-206 — Backend login errors after a correct OTP were shown as "Invalid OTP"
+
+- **Component:** `apps/mobile/app/auth/otp.tsx` (`handleVerify`, MSG91 path).
+- **Symptom:** found in the 2026-11-28 bug hunt (#34). Correct code + backend 409 ("phone being released") or 429/500 → "Invalid or expired OTP. Try again." and the input wiped.
+- **Root cause:** one inner try wrapped both the MSG91 widget verify and the backend `verifyWithMsg91Token`; its catch treated any failure as "widget failed" and fell back to legacy `authApi.verifyOtp`, which 401s because the widget already consumed the code.
+- **Fix:** the inner try covers only the widget call. If it yields an access token, the backend exchange runs outside it, so its errors reach the outer catch and the existing 409/429/500 handling.
+- **Proof:** `otp-screen.test.tsx` "RC-206" case: widget ok, backend 409 → message shown as-is, legacy verify never called (red on old code). **Limits:** mocked; not device-tested.
+
+## RC-205 — Invited staff could not resend the OTP
+
+- **Component:** `apps/mobile/app/auth/otp.tsx` (`handleResend`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#33). An invited staff member taps "Resend OTP" → nothing happens, no SMS, no error.
+- **Root cause:** `handleResend` returned early on `!phone`, but the invite flow (`join.tsx`) navigates with only `invite_token` + `masked` (the server owns the phone), so the `staffInviteApi.sendOtp` branch was unreachable.
+- **Fix:** the guard is now `!phone && !invite_token`.
+- **Proof:** `otp-screen.test.tsx` "RC-205" case: invite params, Resend → `staffInviteApi.sendOtp('inv_tok')` (red on old code). **Limits:** mocked; not device-tested.
+
+## RC-204 — One slow Keystore read made the app forget its tokens until restart
+
+- **Component:** `apps/mobile/src/lib/storage.ts` (`getItem`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#32). On a slow Android Keystore at cold start, the retailer lands on the logged-out screen even though valid tokens are stored; the next API 401 can then run logout and delete the real tokens.
+- **Root cause:** `getItem` raced `SecureStore.getItemAsync` against a 3 s timeout (needed: some Keystore states never settle) and cached whatever won, including the timeout's `null`. Every later read of that key, including `getToken()` on every API call, returned the cached `null` for the rest of the launch. Second bug in the same lines: a `setItem` that landed while the first read was in flight was overwritten when the stale read resolved.
+- **Fix:** the timeout returns a sentinel; `getItem` returns `null` for it without caching, so the next call re-reads SecureStore. A real read is cached only if the key is still absent from the cache, so a write/delete during the read wins.
+- **Proof:** new `src/lib/storage.test.ts` (3 cases): hung read → null, next read returns the stored value (red on old code); setItem during in-flight read is kept (red on old code); real read cached. **Limits:** mocked SecureStore; not device-tested. A single slow read still returns null once (auth-context's hydrate already lets the late read flip to authenticated).
+
+## RC-203 — Logout left the support/catalog delegate session behind
+
+- **Component:** `apps/mobile/src/lib/auth-context.tsx` (`authed:false` handler), `apps/mobile/src/lib/catalog-delegate.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#31). A team member's support grant expires → logout → the next retailer logs in on the same phone: the support banner still shows, push registration is skipped, and tapping Exit writes the old team JWT over the retailer's token.
+- **Root cause:** the delegate swap stores `team_auth_token_backup` and `catalog_delegate_info`, but `AUTH_KEYS` did not list them, so no logout path deleted them. The banner and root layout only re-read delegate state on `onDelegateChange`, which logout never fired.
+- **Fix:** new `clearDelegateState()` in `catalog-delegate.ts` deletes both keys and notifies listeners, without restoring the backup token (unlike `exitCatalogSession`). The `authed:false` handler calls it, so button logout, 401 refresh failure and team 401 are all covered.
+- **Proof:** `auth-context.test.tsx` case "authed:false also drops the catalog/support delegate keys and notifies listeners (RC-203)" (red on old code). **Limits:** mocked storage; not device-tested.
+
+## RC-202 — A failed token refresh on a bad network logged out and lost offline bills
+
+- **Component:** `apps/mobile/src/lib/api/client.ts` (`refreshAccessToken`, the 401 branch of `request()`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#10). If the access token expired during a Railway redeploy (502) or on flaky 3G, the retailer was logged out, and offline sales that had not synced yet were deleted.
+- **Root cause:** `refreshAccessToken` returned `null` for every failure: any non-ok status and any fetch throw. `request()` treats `null` as "session dead", so it cleared the tokens and called `redirectToAuth()`. The auth listener then runs `clearPersistedCache()` → `clearQueue()`, which deletes the offline queue.
+- **Fix:** `null` now means only "no refresh token stored" or "API rejected it" (400/401/403). Every other failure (5xx, 429, 408, network) throws. `request()` turns that into `ApiError('NETWORK_ERROR', …, 0)` and keeps the tokens and the queue. The single-flight `refreshPromise` is reset in `finally`, so a rejected refresh cannot get stuck.
+- **Proof:** `src/lib/api/client.refresh.test.ts` (10 cases). 502/503/429/408 and network error → NETWORK_ERROR, no logout, no redirect (red on old code). After a transient failure the next 401 refreshes again. 401/403/400 and a missing refresh token still log out. **Limits:** mocked; not device-tested. The API `/auth/refresh` returns 401 when Supabase itself is unreachable, so a Supabase outage still logs out (follow-up).
+
 ## RC-201 — GST periods, invoice FY and invoice date used server time, not IST
 
 - **Component:** `apps/api/src/routes/admin/admin-gst.ts`, `apps/api/src/routes/growth/growth-gst.ts`, `apps/api/src/lib/gst-invoice-number.ts` (`getFinancialYear`), `apps/api/src/jobs/generate-gst-invoice.ts` (`formatInvoiceDate`).
@@ -231,6 +294,14 @@
 - **Root cause:** every GST date calculation used server-local `Date` methods (`new Date(y, m, 1)`, `getMonth()`, `getFullYear()`, `toLocaleDateString` with no `timeZone`). Railway sets no TZ, so the server runs on UTC, and IST dates between 00:00 and 05:30 landed on the previous day. Tests passed because dev machines run in IST.
 - **Fix:** new `lib/ist.ts` with `istParts(date)` (IST year and month) and `istRange(year, month?)` (half-open IST month or year window). All five admin and retailer range builders, the default year, and the monthly bucketing use it. `getFinancialYear` uses `istParts`, and the invoice date is formatted with `timeZone: 'Asia/Kolkata'`.
 - **Proof:** tests pin `process.env.TZ = 'UTC'`: `ist.test.ts`, `gst-invoice-number.test.ts` (02:00 IST 1 Apr → `26-27`), `addon-gst-reports.test.ts` (admin + retailer summary bounds and monthly bucket), `generate-gst-invoice.test.ts` (PDF date `1 Apr 2026`). They fail on the old code. **Limits:** invoices already issued with a wrong FY number or date are not renumbered (they are legal documents; owner decides). Non-GST local-time code (quota periods, commission periods, admin plan/retailer month starts) was not changed.
+
+## RC-200 — Mobile flat-₹ promo saved in rupees, read as paise
+
+- **Component:** `apps/mobile/app/growth/promotion-form.tsx` (`handleSave`, edit-load `useEffect`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#8). A retailer creating a "Flat ₹" promo of 500 got ₹5 off at checkout, and the promotions list showed "₹5 off". Opening an existing FIXED promo for edit showed the paise number as rupees.
+- **Root cause:** `discount_value` is paise for FIXED everywhere else (schema comment, API `applyPromotionDiscount`, web `PromotionBanner`, mobile `promotions.tsx`), but the form passed the rupee field through unchanged in both directions.
+- **Fix:** FIXED only: `value * 100` on save, `Math.round(discount_value / 100)` on edit-load. PERCENT unchanged.
+- **Proof:** `__tests__/growth/promotion-form-paise.test.tsx` (₹500 → 50000 sent; PERCENT 10 unchanged; edit of 50000 shows 500 and re-saves 50000); the FIXED cases fail on the old code. **Limits:** mocked render, not device-tested; FIXED promos already stored in rupees are not corrected (one-off data fix, owner decides).
 
 ## RC-199 — Razorpay webhook retries were rejected as stale
 

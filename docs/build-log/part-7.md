@@ -1295,3 +1295,71 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Migrations | None. |
 | Local runs | API tsc 0; growth tests 10 files / 52 passed; full API vitest see PR; Biome clean on growth dir. |
 | Not done | Nothing writes `last_visit_at` (needs a visit-tracking spec). `never_purchased` missing from `buildAudienceWhere` (separate gap). |
+## 2026-11-28 — RC-200: mobile flat-₹ promo sent as paise
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt #8. `discount_value` is paise for FIXED (schema, API `applyPromotionDiscount`, web banner, mobile list) but `promotion-form.tsx` sent the rupee field as is: ₹500 flat promo gave ₹5 off. Edit-load showed paise as rupees. |
+| Fix | `promotion-form.tsx`: FIXED only, `value * 100` on save, `Math.round(discount_value / 100)` on edit-load. Branch `fix/mobile-promo-paise` off `feat/expo-sdk-58` (PR onto #379). |
+| Tests | New `__tests__/growth/promotion-form-paise.test.tsx` (3): ₹500 → 50000, PERCENT unchanged, edit 50000 → shows 500 + re-saves 50000. FIXED cases red on old code, green after. |
+| Migrations | None. |
+| Local runs | mobile vitest 69 files / 739 tests green; Biome clean on changed files; mobile tsc: new test clean, 3 errors in untouched files (`otp.tsx`, `mutation-queue.ts`, `offline-persister.ts`) from stale worktree deps (RN 0.81.5 installed vs 0.88.1 on this branch). |
+| Not done | FIXED promos already stored in rupees not corrected (prod data fix, owner decides). Not device-tested. |
+
+### 2026-11-29 — Clearable fields, mobile half + GST arrows + studio audience (bug hunt #36, RC-228)
+
+| Item | Detail |
+|---|---|
+| Branch / PR | `fix/clearable-fields-mobile` (off `fix/mobile-promo-paise`, #383) → `fix/mobile-promo-paise`, PR pending, not merged. |
+| Change | 4 edit screens send null for emptied fields; settings requires city; GST year arrows 2020..current year; studio modal uses product audience. |
+| Tests | `promotion-form-paise.test.tsx` +1 (red first); mobile suite 69 / 740 passed. |
+| Order | API half RC-227 must deploy first; then mobile build. |
+## 2026-11-28 — RC-202: transient refresh failure no longer logs out (offline queue kept)
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt #10. `refreshAccessToken` returned null on any refresh failure (5xx in a redeploy, 429, network), so `request()` logged out, and the auth listener's `clearPersistedCache` → `clearQueue` deleted unsent offline sales. |
+| Fix | `apps/mobile/src/lib/api/client.ts`: null only for no refresh token or API 400/401/403; other failures throw → `request()` throws `ApiError('NETWORK_ERROR', …, 0)`, tokens + queue kept; `refreshPromise` reset in `finally`. Branch `fix/mobile-refresh-transient` off `feat/expo-sdk-58` (PR onto #379). |
+| Tests | New `src/lib/api/client.refresh.test.ts` (10): transient 502/503/429/408 + network error → no logout (red on old code); retry after transient; 401/403/400 + no token → logout as before. |
+| Migrations | None. |
+| Local runs | mobile vitest 69 files / 746 tests green; Biome clean on changed files; mobile tsc: 3 errors in untouched files from stale worktree deps (RN 0.81.5 installed vs 0.88.1), none in changed files. |
+| Not done | API `/auth/refresh` maps Supabase-unreachable to 401, so a Supabase outage still logs out (follow-up, API side). Not device-tested. |
+## 2026-11-29 — RC-203: logout clears support/catalog delegate session
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt #31. `team_auth_token_backup` / `catalog_delegate_info` were not in `AUTH_KEYS`, so they survived logout: stale support banner, push reg skipped, Exit restored the old team JWT over the next user's token. |
+| Fix | `catalog-delegate.ts`: new `clearDelegateState()` (delete both keys + notify, no token restore). `auth-context.tsx` `authed:false` handler calls it. Branch `fix/mobile-logout-delegate-keys` off `feat/expo-sdk-58` (PR onto #379). |
+| Tests | 1 new case in `src/lib/auth-context.test.tsx` (red on old code). |
+| Migrations | None. |
+| Local runs | mobile vitest 68 files / 737 tests green; Biome clean on changed files; mobile tsc: same 3 stale-deps errors in untouched files, none in changed files. |
+## 2026-11-29 — RC-204: SecureStore timeout no longer cached as "no value"
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt #32. `getItem` cached the 3 s timeout fallback `null`, so one slow Keystore read made `getToken()` null for the whole launch (logged-out screen, 401 path could delete real tokens). Also a write during an in-flight read was clobbered by the stale read. |
+| Fix | `apps/mobile/src/lib/storage.ts`: timeout → sentinel → return null uncached; real read cached only if no write/delete landed meanwhile. Branch `fix/mobile-storage-timeout-cache` off `feat/expo-sdk-58` (PR onto #379). |
+| Tests | New `src/lib/storage.test.ts` (3; 2 red on old code). |
+| Migrations | None. |
+| Local runs | mobile vitest 69 files / 739 tests green; Biome clean on changed files; mobile tsc: same 3 stale-deps errors in untouched files. |
+| Not done | Not device-tested. |
+## 2026-11-29 — RC-205/206/207: OTP screen resend, backend-error and dead-Verify fixes
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt #33-#35, all in `apps/mobile/app/auth/otp.tsx`. #33: invite-flow Resend no-op (`!phone` guard). #34: backend 409/429/500 after widget verify fell to legacy verify → 401 "Invalid OTP". #35: `completeLogin` swallowed errors, `isVerifyingRef` stuck → Verify dead. |
+| Fix | Resend guard `!phone && !invite_token`; widget-only inner try, backend exchange outside it; `completeLogin` rethrows, `isVerifyingRef` reset in `finally`. Branch `fix/mobile-otp-flow` off `feat/expo-sdk-58` (PR onto #379). |
+| Tests | New `__tests__/auth/otp-screen.test.tsx` (3, all red on old code). |
+| Migrations | None. |
+| Local runs | mobile vitest 69 files / 739 tests green; Biome clean on changed files; mobile tsc: same 3 stale-deps errors (incl. pre-existing `TextInputInstance` in otp.tsx line 11), no new ones. |
+| Not done | Not device-tested. Partial session if a write fails after `setToken`; retry then 401s on consumed OTP. |
+## 2026-11-29 — RC-239: mobile request cache clear race (bug hunt #44)
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt 2026-11-28 #44 (owner approved). In-flight GET re-cached after logout → next account sees old data for the TTL. |
+| Fix | `apps/mobile/src/lib/request-cache.ts`: clear generation counter (`invalidateAll`), cache only if unchanged since start (re-checked after body read), in-flight entry deleted only by its own request. Branch `fix/mobile-request-cache-clear-race` → `feat/expo-sdk-58`. |
+| Tests | `request-cache.test.ts` +3. |
+| Migrations | None. |
+| Local runs | mobile tsc clean, Biome clean, mobile vitest 68 files / 739 tests. |
+| Not done | Device test; needs an app build to ship. |
