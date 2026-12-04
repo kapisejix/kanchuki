@@ -231,6 +231,14 @@
 - **Fix:** add `consent_given: true` to the `where`. The response gains `skipped` = distinct ids picked minus customers messaged, so the app can say why fewer were sent. Existing clients ignore the extra field.
 - **Proof:** `collections-bulk-send.test.ts` sends to one consented and one non-consented customer; asserts the query carries `consent_given: true`, exactly one Meta call to the consented number, and `{ sent: 1, skipped: 1 }`. Red on old code. **Limits:** mobile does not show `skipped` yet.
 
+## RC-204 — One slow Keystore read made the app forget its tokens until restart
+
+- **Component:** `apps/mobile/src/lib/storage.ts` (`getItem`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#32). On a slow Android Keystore at cold start, the retailer lands on the logged-out screen even though valid tokens are stored; the next API 401 can then run logout and delete the real tokens.
+- **Root cause:** `getItem` raced `SecureStore.getItemAsync` against a 3 s timeout (needed: some Keystore states never settle) and cached whatever won, including the timeout's `null`. Every later read of that key, including `getToken()` on every API call, returned the cached `null` for the rest of the launch. Second bug in the same lines: a `setItem` that landed while the first read was in flight was overwritten when the stale read resolved.
+- **Fix:** the timeout returns a sentinel; `getItem` returns `null` for it without caching, so the next call re-reads SecureStore. A real read is cached only if the key is still absent from the cache, so a write/delete during the read wins.
+- **Proof:** new `src/lib/storage.test.ts` (3 cases): hung read → null, next read returns the stored value (red on old code); setItem during in-flight read is kept (red on old code); real read cached. **Limits:** mocked SecureStore; not device-tested. A single slow read still returns null once (auth-context's hydrate already lets the late read flip to authenticated).
+
 ## RC-203 — Logout left the support/catalog delegate session behind
 
 - **Component:** `apps/mobile/src/lib/auth-context.tsx` (`authed:false` handler), `apps/mobile/src/lib/catalog-delegate.ts`.

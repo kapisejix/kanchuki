@@ -1333,4 +1333,13 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Tests | 1 new case in `src/lib/auth-context.test.tsx` (red on old code). |
 | Migrations | None. |
 | Local runs | mobile vitest 68 files / 737 tests green; Biome clean on changed files; mobile tsc: same 3 stale-deps errors in untouched files, none in changed files. |
+## 2026-11-29 — RC-204: SecureStore timeout no longer cached as "no value"
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt #32. `getItem` cached the 3 s timeout fallback `null`, so one slow Keystore read made `getToken()` null for the whole launch (logged-out screen, 401 path could delete real tokens). Also a write during an in-flight read was clobbered by the stale read. |
+| Fix | `apps/mobile/src/lib/storage.ts`: timeout → sentinel → return null uncached; real read cached only if no write/delete landed meanwhile. Branch `fix/mobile-storage-timeout-cache` off `feat/expo-sdk-58` (PR onto #379). |
+| Tests | New `src/lib/storage.test.ts` (3; 2 red on old code). |
+| Migrations | None. |
+| Local runs | mobile vitest 69 files / 739 tests green; Biome clean on changed files; mobile tsc: same 3 stale-deps errors in untouched files. |
 | Not done | Not device-tested. |
