@@ -121,7 +121,9 @@ describe('worker wiring (source pin)', () => {
     expect(src).toMatch(
       /case 'instagram-reel-finish':\s*return handleInstagramReelFinish\(job\.data as ReelFinishJobData\)/,
     );
-    const listener = src.slice(src.indexOf("maintenanceWorker.on('failed'"));
+    // RC-224: one listener shared by the light and heavy maintenance workers.
+    expect(src).toContain("maintenanceWorker.on('failed', onMaintenanceFailed);");
+    const listener = src.slice(src.indexOf('const onMaintenanceFailed'));
     expect(listener).toMatch(
       /job\?\.name === 'instagram-reel-finish' && job\.attemptsMade >= \(job\.opts\.attempts \?\? 1\)[\s\S]{0,40}failStuckReel\(/,
     );

@@ -121,23 +121,23 @@ function checkout(app: Awaited<ReturnType<typeof buildApp>>, body: unknown) {
 }
 
 describe('POST /addon-checkout - TRY_ON_GENERATION packs', () => {
-  it('active pack: charges pack.price_paise and records pack_size', async () => {
+  it('active pack: charges pack.price_paise + 18% GST and records pack_size', async () => {
     const app = await buildApp();
     const res = await checkout(app, { resource_type: 'TRY_ON_GENERATION', pack_id: 'pack_1' });
     expect(res.statusCode).toBe(200);
 
     const rzpBody = JSON.parse(m.razorpay.mock.calls[0]?.[1].body as string);
-    expect(rzpBody.amount).toBe(23600);
+    expect(rzpBody.amount).toBe(27848); // RC-214: 23600 + 4248 GST
     expect(rzpBody.notes.quantity).toBe(25);
     expect(rzpBody.notes.resource_type).toBe('TRY_ON_GENERATION');
 
     const created = m.purchaseCreate.mock.calls[0]?.[0].data;
-    expect(created.amount_inr).toBe(23600);
+    expect(created.amount_inr).toBe(27848);
     expect(created.quantity).toBe(25);
     expect(created.resource_type).toBe('TRY_ON_GENERATION');
 
     expect(m.auditCreate.mock.calls[0]?.[0].data.metadata.pack_id).toBe('pack_1');
-    expect(res.json().data.amount_paise).toBe(23600);
+    expect(res.json().data.amount_paise).toBe(27848);
   });
 
   it('looks the pack up with the active + plan filter', async () => {

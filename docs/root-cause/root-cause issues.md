@@ -12,6 +12,225 @@
 
 > **Split 2026-09-26:** this file grew past the 150k-char doc limit. RC-030 and older now live in [`root-cause issues (part 2, RC-030 and older).md`](./root-cause%20issues%20%28part%202%2C%20RC-030%20and%20older%29.md). Same tracker, same rules (see `README.md`) — split only, no content changed or dropped.
 
+## RC-238 — A failed add-on payment told the retailer it "may already be credited"
+
+- **Component:** `apps/web/src/app/billing/addon-success/page.tsx`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#48). After a definitively failed add-on payment the page said "We couldn't confirm your purchase status. Your account may already be credited", so the retailer could believe the pack was bought.
+- **Root cause:** the API callback (`billing-addons.ts`) redirects with `success`, `failed`, `error` or `unknown`, but the page only checked `status === 'success'`; every other value got the "not sure" copy.
+- **Fix:** an `isFailed` branch: badge "Payment Failed", heading "Purchase Failed", body "did not go through, and nothing was credited. If money left your account, please contact support", details "Not credited", and a support mailto that asks to check the charge. The copy does not promise no charge, because `failed` also covers a wrong-amount payment that Razorpay captured.
+- **Proof:** new `addon-success/__tests__/page.test.tsx`: `failed` shows the failed copy and never "may already be credited" (red before); `error` and `success` unchanged.
+## RC-237 — A discarded try-on job was re-marked FAILED when its run threw
+
+- **Component:** `apps/api/src/jobs/tryon.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#45). The shopper discards a try-on while the GPU is running; the run then throws (GPU error, or the R2 save after it). The row ends FAILED instead of DISCARDED, so the audit trail and any DISCARDED-based reporting are wrong.
+- **Root cause:** `markFailed` did `prisma.tryOnJob.update({ where: { id } })` with no status guard. The success path was already guarded (`status: { not: 'DISCARDED' }`), and the queued-discard check returns before the GPU, but the catch path was not.
+- **Fix:** `markFailed` itself filters `status: { not: 'DISCARDED' }` (Prisma 5 non-unique filter on `update`), so all 6 callers are covered; the resulting P2025 (no match) is swallowed, other errors still logged.
+- **Proof:** `tryon.test.ts`: "discarded mid-run then a throw" pins the guarded `where` and that no "failed to mark" error is logged (red before). **Limits:** mocked Prisma — the P2025-on-no-match behaviour of `update` with a non-unique filter is Prisma 5 documented behaviour, not exercised against a real DB here.
+## RC-233 to RC-236 — Shared search/price/kids text helpers (bug hunt P2 #40-#43)
+
+- **Component:** `packages/shared/src/utils/index.ts`, `my-style-look.ts`, `product-audience.ts`, `constants/index.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt. #40: "Baby Pink Anarkali" filed as kids (model shoot blocked, kids size chart), "Boyfriend fit" as kids. #41: "kurta for 5-6 year girl" searched with a ₹5–₹6 budget (0 results); "under rs 2500" ignored. #42: "pooja" searched as "festive occasion pooja", "office wear" as "office wear wear". #43: a product with only a max price showed "— – ₹699/-".
+- **Root cause:** RC-233 substring `includes` over KIDS_KEYWORDS (and a bare `baby`) with no word boundary or colour exception. RC-234 `[₹rs]?` is a one-character class, and any `N-M` was taken as rupees. RC-235 a loop of `replace` calls, each running over the previous output. RC-236 only `!max` fell back to a single price; `!min` went to `formatPrice(null)` = "—".
+- **Fix:** RC-233 one exported `KIDS_WORDS_RE` (whole words, plurals, `baby` not followed by pink/blue) used by `isKidsProduct` and `audienceForText`; same exclusion in `demographicForCategory`. RC-234 currency `(?:₹|\brs\.?)`; a range without currency only counts when both ends ≥ ₹100. RC-235 one alternation regex + lookup callback. RC-236 `formatPrice(min || max)` when either side is missing.
+- **Proof:** `utils.test.ts`, `my-style-kids.test.ts`, `product-audience.test.ts`: 11 new cases, all red before, green after; existing cases unchanged. **Limits:** the Prisma keyword fallback (`apps/api/src/lib/my-style-candidates.ts`, audience-NULL rows only) still uses `contains`; existing `products.audience` values set by the old guess are not re-classified; the ₹100 floor is a heuristic (a bare "50-99" budget is lost).
+## RC-232 — A ₹0 GST base was treated as missing, so the invoice was never made
+
+- **Component:** `apps/api/src/jobs/generate-gst-invoice.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#46). A payment or add-on purchase with `amount_excluding_gst = 0` (a ₹0 charge) never gets a PDF: the job throws "missing GST columns", BullMQ retries 3 times, and the daily backfill sweep re-queues it every day, forever.
+- **Root cause:** the precondition used a falsy check (`!payment.amount_excluding_gst`, same for the add-on path), which cannot tell a real 0 from a missing value.
+- **Fix:** `amount_excluding_gst == null` in both checks. A null base still throws so BullMQ retries.
+- **Proof:** `generate-gst-invoice.test.ts`: ₹0 add-on and ₹0 subscription payment both build the PDF and mark it generated (red before the fix); null base still throws. **Limits:** no ₹0 rows are known on prod; both writers always set a number, so this only bites on a ₹0 charge.
+
+## RC-231 — 38 tables had RLS on the live DB only, not in any migration
+
+- **Component:** `packages/db/prisma/migrations`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#21). Live has RLS on every table (136's 2026-10-22 check), but a database rebuilt from the migrations (a branch, staging, disaster recovery) would have 38 tables with RLS off, readable by the anon key through PostgREST, `referral_payout_accounts` bank details included.
+- **Root cause:** 099 and 119 (and the tables added around them) left RLS out on purpose, because zero-policy RLS broke the pooled Prisma read path; RLS was later switched on by hand in the live project. 136 then added the `backend_roles_full_access` policy on exactly these tables, which removed that reason, but nobody added the ENABLE to a migration. `try_on_jobs` lost RLS a different way: enabled in 003/010, dropped in 082, recreated in 119 without it. The RC-030 test only read the literal `ALTER TABLE x ENABLE …` form and "enabled anywhere in history", so it saw neither gap.
+- **Fix:** migration `173_rls_migrations_catchup` enables RLS on the 38 tables in one idempotent DO loop (ENABLE is a no-op when on; a missing table raises a WARNING). No policies (136 has them), no FORCE. The owner applies it; on prod, which is already live, it is marked with `prisma migrate resolve --applied`.
+- **Proof:** `apps/api/src/lib/rls-migrations.test.ts`: for every table created by a migration, the last ENABLE (literal or FOREACH/`EXECUTE format` loop) must be at or after its last CREATE TABLE. Red before 173 (exactly the 38), green after. `purge-rls-policy.test.ts` now reads loop-form enables and counts later `backend_roles_full_access` policies (136 and the per-feature migrations); its new pin fails without 173. **Limits:** static parse only; live state not re-checked this session (Supabase MCP unreachable); migration not run anywhere.
+## RC-230 — Tag job charged AI quota for a trashed or purged product
+
+- **Component:** `apps/api/src/jobs/tag-product.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (batch 4). A product trashed after its tagging job was enqueued still cost the retailer AI credits and got tags written to the trashed row. A purged one made the final `product.update` throw P2025, the catch rethrew, and every BullMQ retry reserved quota and paid for the vision call again.
+- **Root cause:** `handleTagProduct` reserved quota and called `tagProductImageUrls` before it read the product, and that read was `findUnique({ id })` with no retailer or `deleted_at` scope. Embedding and catalog-sync already skip deleted rows; tagging did not.
+- **Fix:** the product read is now the first step: `findFirst({ where: { id, retailer_id, deleted_at: null } })`. No row → return: no quota, no AI call, no write, no throw (so no retry). The same row still feeds the never-clobber rules.
+- **Proof:** `tag-product.test.ts` "skips a trashed or missing product before reserving quota or calling the tagger" (retailer plan read, settle, tagger, product/photo writes, embedding all not called). **Limits:** mocked Prisma; a product trashed *during* the vision call is still tagged (the call is already paid by then).
+
+## RC-229 — A re-tag wiped Product.metadata (translations, dummy flags)
+
+- **Component:** `apps/api/src/jobs/tag-product.ts`, `apps/api/src/routes/products/products-crud.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (batch 4). When the tagger saw a design number, the product lost `metadata.translations` (growth-translate) and any `metadata.dummy` flag.
+- **Root cause:** both writers set `metadata` to a new object instead of merging: tag-product wrote `{ design_number, is_catalog_image }`, products `PUT /:id` wrote the client's object as-is (latent: no client sends metadata today). `growth-translate.ts` already merged correctly.
+- **Fix:** both shallow-merge onto the stored object (`existing.metadata` in PUT; `metadata` added to tag-product's `current` select). Sent keys win; nested objects are replaced, not deep-merged.
+- **Proof:** `tag-product.test.ts` "merges design_number into existing metadata instead of replacing it"; `products-size-chart.test.ts` "metadata on update" (merge, no prior metadata, not sent → untouched). **Limits:** mocked Prisma; read-then-write, so a translate running at the same instant can still lose a key (no row lock). Rows already wiped are not restored.
+
+## RC-228 — Mobile edit screens sent undefined for emptied fields
+
+- **Component:** `apps/mobile/app/customer/[id].tsx`, `app/growth/promotion-form.tsx`, `app/settings/index.tsx`, `src/hooks/useProductDetailForm.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#36). Emptying a field and saving kept the old value.
+- **Root cause:** payloads used `value || undefined` (promo: `...(min > 0 ? {...} : {})`), and `JSON.stringify` drops undefined, so the API never saw the change.
+- **Fix:** emptied fields send `null` (trimmed); customer `usual_size ?? null`. Settings: `Retailer.city` is NOT NULL, so save is disabled while city is blank instead of silently keeping the old one. Also: GST year arrows clamp to 2020..current year and disable at the bounds; ProductStudioModal takes `productAudience` so the model filter matches the server.
+- **Proof:** `promotion-form-paise.test.tsx` +1 (clearing the minimum sends null), red first; mobile suite 69 files / 740 passed, tsc clean. **Limits:** customer/settings/product payloads have no render test (one-line changes). Needs RC-227 deployed first, then a mobile build.
+## RC-227 — Update schemas rejected null, so cleared fields kept old values
+
+- **Component:** `apps/api/src/routes/customers.ts`, `growth/growth-promotions.ts`, `products/products-helpers.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#36). A retailer empties a field (customer email, promo minimum order, product notes...) and saves; the old value comes back.
+- **Root cause:** the mobile forms sent `undefined` (dropped from JSON), and the API schemas were `.optional()` only, so there was no way to say "clear": `null` would 422.
+- **Fix:** those fields are `.nullish()`. Customer PUT and product PUT pass the parsed body to `prisma.update`; promotion PATCH passes `min_order_paise` through (create already `?? null`). All target columns are nullable. `resolveColorFamily(null)` returns null, so clearing the colour clears `color_family`. Retailer `/me` already took null for owner_name/state/address_line1; `city` is NOT NULL and stays required.
+- **Proof:** `clearable-fields.test.ts` (null parses for every field; name/phone still reject null), red first. **Limits:** ships before RC-228 (mobile sends null); old mobile + new API is unchanged behaviour.
+
+## RC-226 — Staff never relinked after a Supabase user was recreated
+
+- **Component:** `apps/api/src/routes/auth.ts` (staff login detection).
+- **Symptom:** found in the 2026-11-28 bug hunt (#38). If a staff member's Supabase auth user is deleted and recreated, OTP login still succeeds, but `staff.auth_user_id` keeps the old id; `plugins/auth.ts` resolves staff by `auth_user_id = sub`, so every call returns 403 RETAILER_NOT_FOUND, permanently.
+- **Root cause:** the staff branch linked `auth_user_id` only when it was null; the retailer branch already relinked on mismatch.
+- **Fix:** relink when `auth_user_id !== user.id`. Lookup prefers the staff row already linked to this user (a phone can be staff at two shops: `@@unique([retailer_id, phone])`), then falls back to the phone match. Because `auth_user_id` is `@unique`, the same transaction clears the user from any other row first. Pending invites are consumed only on the first link (null → id), as before.
+- **Proof:** `auth-msg91.test.ts` +2 (stale id relinked + other holder freed; already-linked row preferred, no write), red first. 4 auth test mocks gained `staff.updateMany`. **Limits:** invite join path (1b) still sets `auth_user_id` without freeing another row, so a multi-shop invite can still P2002; multi-shop staff stays one-login-one-shop.
+
+## RC-225 — Concurrent OTP verifies overwrote each other's session password
+
+- **Component:** `apps/api/src/lib/msg91-otp.ts`, `apps/api/src/routes/auth.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#37). Widget auto-verify and a Verify tap both reach `/otp/verify` for the same phone; one returns OTP_VERIFY_FAILED 500.
+- **Root cause:** `ensureSupabaseSession` mints a session by setting a new random password on the Supabase user, then `signInWithPassword` with it. Two concurrent mints interleave: B's `updateUserById` lands between A's update and A's sign-in, so A signs in with a stale password.
+- **Fix:** `withPhoneSessionLock(phone, fn)`: per-phone Redis lock on the OTP client (short-fail), `SET NX EX 10`, polls every 100 ms up to 5 s, releases only its own token. Fails open (Redis down / wait timeout → runs anyway). The single caller wraps `ensureSupabaseSession`.
+- **Proof:** `msg91-otp.test.ts` +3 (second mint waits for the first, other phone not blocked, released on throw), `auth-msg91.test.ts` +1 (sign-in runs inside the lock), red first. **Limits:** release is get+del, not atomic (holder past 10 s TTL could free the next lock; noted in code).
+
+## RC-224 — Long maintenance jobs delayed the publish tick and GST invoices
+
+- **Component:** `apps/api/src/jobs/index.ts`, `apps/api/src/jobs/queue.ts`, `apps/api/src/jobs/rewatermark-showcase-designs.ts`, `packages/shared/src/constants/index.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#29). A long nightly backup, R2 compress pass, backfill or Ken Burns render blocked every other maintenance job: the 5-min `schedule-publish-tick` (scheduled posts late), `generate-gst-invoice`, `instagram-reel-finish`, sweeps and pushes waited behind it.
+- **Root cause:** every maintenance job name ran on one queue with one worker at concurrency 1.
+- **Fix:** new `QUEUES.MAINTENANCE_HEAVY` with its own concurrency-1 worker; both workers use the same `runMaintenanceJob`, so a job already queued on the old lane still runs. `HEAVY_MAINTENANCE_JOBS` (backup, compress, measure-r2, catalog full sync, embedding/color/ai-field backfills, purge, rewatermark, ken-burns) picks the lane in `addCron`; the four heavy producers enqueue on the heavy queue. Boot prunes each moved name's old repeatable off the light queue (registered with an empty pattern, so `pruneStaleRepeatables` removes it).
+- **Proof:** `maintenance-heavy-queue.test.ts` (5 source pins: queue name, exact heavy list, two workers one processor, cron routing + prune, producers), red first. **Limits:** not run against real Redis; first boot after deploy logs one "removed stale repeatable" per moved cron.
+
+## RC-223 — Rotated provider and R2 keys were never re-read
+
+- **Component:** `packages/ai/src/providers.ts`, `packages/ai/src/embedder.ts`, `packages/ai/src/r2.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#27). Admin rotates `ANTHROPIC_API_KEY` (or OpenAI, or the R2 pair) in the vault; calls keep using the revoked key → 401 + provider cooldown until the next deploy.
+- **Root cause:** `getSecret` was designed for live rotation (30 s cache), but the Claude/OpenAI client maps and the embedder singleton cached the client by key name and read the key once. The R2 `S3Client` used an async credentials provider without `expiration`; AWS SDK v3 memoizes such credentials forever (checked on `@aws-sdk/client-s3` 3.1075.0: two calls → one provider call).
+- **Fix:** `clientForKey(cache, cacheKey, apiKeyName, build)` reads `getSecret` on each call and rebuilds the client only when the value changed; used by the Claude, OpenAI-compatible and embedder clients. R2 credentials return `expiration: now + 30 s`, inside the SDK's 5 min refresh window, so every request re-asks `getSecret`.
+- **Proof:** `providers.test.ts` +2 (Claude and OpenAI rebuild on rotation; reuse while unchanged), `embedder.test.ts` +1, `r2-credentials.test.ts` (presigned URL `X-Amz-Credential` switches to the rotated key), red first except the reuse control. **Limits:** `admin-backups.ts` and `admin-data.ts` build their own S3 clients from `process.env`, so a vault-only rotation does not reach them (follow-up).
+
+## RC-222 — Compress cron degraded posters and preserved originals
+
+- **Component:** `apps/api/src/jobs/compress-r2-images.ts`, `scripts/compress-r2-images.ts`, `packages/shared/src/constants/index.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#24). At 04:30 UTC every `.jpg` over 80 KB was re-encoded in place, including AI posters under `retailers/<id>/designs/` (rendered at a 450 KB budget) and the `*-original.jpg` raw photos photo cleanup keeps for the before/after slider.
+- **Root cause:** the cron's exclusion list had no entry for either; the manual script kept its own older copy (also missing `uploads/pending/`).
+- **Fix:** `COMPRESS_EXCLUDE_SUBSTRINGS` + `isCompressExcluded(key)` in `@kanchuki/shared` (adds `/designs/` and a `-original.<ext>` suffix match); cron and script both call it; audit metadata lists the same exclusions.
+- **Proof:** `compress-r2-images.test.ts` exclusion case +2 keys (poster, original), red first. **Limits:** objects already re-encoded are not restored; `showcase-designs/` (raw + watermarked) is still compressed, unchanged.
+
+## RC-221 — Kidswear got adult-model shoots and person videos
+
+- **Component:** `packages/shared/src/studio-gating.ts`, `apps/api/src/routes/products/products-studio.ts`, `apps/api/src/routes/products/products-video-ai.ts`, `apps/api/src/jobs/studio-shoot.ts`, `apps/api/src/lib/studio-shoot.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#23). A product the retailer (or the audience backfill) marked GIRLS/BOYS/KIDS_UNISEX but named without a kids keyword ("Silk Lehenga") was offered Model Only styles, passed the POST gate, got person video styles, and its prompt asked for "a graceful adult Indian woman fashion model". The reverse also held: audience=WOMEN with "teen girls" in the name read as a teen.
+- **Root cause:** `demographicForCategory(category, name, audience)` was built so the audience wins, but every caller passed two arguments. `StudioProductInput` had no `audience`, and none of the four product reads selected it.
+- **Fix:** `StudioProductInput.audience` → `productProfile` passes it; `audience: true` on the products-studio GET and POST selects, `PRODUCT_PROFILE_SELECT` (promo video) and the studio-shoot job select; `StudioProduct.audience` → `resolveDemographic`. No audience keeps the keyword guess.
+- **Proof:** `studio-gating.test.ts` +6 (GIRLS/BOYS/KIDS_UNISEX block model styles, GIRLS → kids_girl, WOMEN beats a keyword, no audience unchanged), `studio-shoot.test.ts` +4 (GIRLS product → child person clause; source pins on all four selects); all red on the old code except the no-audience control. **Limits:** mobile `ProductStudioModal.tsx:87` still filters MODEL style tags by the keyword guess (cosmetic: the server's `model_available` already forces the product tab); the admin bench passes an explicit demographic and is unchanged.
+
+## RC-220 — SIGTERM/SIGINT never stopped the API
+
+- **Component:** `packages/db/src/client.ts`, `apps/api/src/index.ts`, `apps/api/src/jobs/index.ts`, `apps/api/src/lib/graceful-shutdown.ts` (new).
+- **Symptom:** found in the 2026-11-28 bug hunt (#22). On a Railway redeploy the old container kept answering requests and pulling BullMQ jobs until SIGKILL, with Prisma already disconnected under it. Ctrl+C did not stop the dev API, or any script importing `@kanchuki/db`.
+- **Root cause:** the only signal handling lived in the db library: `process.on('SIGTERM'|'SIGINT')` calling `$disconnect()`. Registering any listener cancels Node's default exit-on-signal, and nothing closed Fastify, the workers or Redis, or exited. In the container node runs as PID 1 (`CMD node …`), where the kernel never applies a default signal action anyway. The workers were locals inside `startWorkers()`, so nothing could close them.
+- **Fix:** the library no longer owns signals; it exports `disconnectPrisma()` (primary, replica, purge). `jobs/index.ts` keeps every worker in a module array right after creation and exports `stopWorkers()` (`worker.close()`: stop pulling, wait for active jobs). `registerShutdown` (`process.once` on both signals) runs `server.close()` + `stopWorkers()`, then `getRedis().quit()` + `disconnectPrisma()`, then exits 0. Failed steps don't block the rest; a 25 s `unref` timer forces exit 1. A second Ctrl+C falls through to Node's default kill.
+- **Proof:** `graceful-shutdown.test.ts` (8): both signals run the stages in order and exit 0; a failing step doesn't block, a second signal doesn't re-run; a hung step → exit 1 at the grace period; source pins: db has no signal listener, every `new Worker` is in `workers.push`, the API wires all four steps. Red on the old code (module missing, pins fail). **Limits:** no real-process signal test (Windows dev box); the real drain is capped by Railway's SIGTERM→SIGKILL window (owner setting, not changed); jobs longer than 25 s are killed and re-run via BullMQ's stalled check (refund backups exist); Sentry isn't flushed before exit.
+
+## RC-219 — AI fetches could hang a worker slot until restart
+
+- **Component:** `packages/ai/src/safe-fetch.ts`, `packages/ai/src/providers.ts` (Gemini), `apps/api/src/lib/fal-video.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#25/#26). A server that sent headers and then dripped the body held a tag-product (concurrency 3) or try-on save (concurrency 2) worker slot until restart. A Gemini call that hung after Claude/OpenAI failover meant `runWithFailover` never returned and AI_TAGGING stalled.
+- **Root cause:** `ssrfSafeFetch` used an `AbortController` timer and cleared it in `finally` once `fetch` resolved, i.e. at headers; `readCappedBuffer` then read the body with no deadline. Every caller of the pair inherited the gap. The Gemini adapter was a bare REST `fetch` with no signal; RC-079 bounded only the Claude/OpenAI SDK clients.
+- **Fix:** one `init?.signal ?? AbortSignal.timeout(timeoutMs)` per `ssrfSafeFetch` call, passed to every redirect hop and left alive for the body (undici errors the body stream on abort). Default 60 s total (was 15 s to headers only), new optional `timeoutMs`; fal-video's 100 MB clip passes 120 s. A caller signal is no longer silently overwritten. Gemini `fetch` gets `signal: AbortSignal.timeout(SDK_TIMEOUT_MS)`, covering `res.json()` too. Swept every other bare `fetch(` in packages/ai, api lib and jobs: all already bounded (`AbortSignal.timeout`, the `fetchWithTimeout` shadow, catalog-sync's run signal, or a whole-op race).
+- **Proof:** `safe-fetch.test.ts` +2 (slow-drip body aborts at a 50 ms deadline; 60 s default + caller signal wins), `providers.test.ts` +1 (Gemini fetch gets the 60 s signal); all red on the old code (drip test hung to the vitest timeout). `fal-video-billing.test.ts` pin updated for the new arg. **Limits:** deadline is total, not idle; a legit download slower than 60 s (25 MB at < 0.4 MB/s) now fails instead of finishing.
+
+## RC-218 — Tag job wiped product metadata
+
+- **Component:** `apps/api/src/jobs/tag-product.ts` (`handleTagProduct`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#30). After AI tagging read a visible design number, the product's `metadata` held only `design_number` + `is_catalog_image`; any other key (the `dummy` marker used to exclude test rows) was gone.
+- **Root cause:** the update set `metadata` to a fresh object; Prisma replaces a Json column wholesale. The job already reads `current` for its never-clobber rule but did not select `metadata`.
+- **Fix:** `metadata: true` in the `current` select; the write spreads `current.metadata` before the two AI keys (AI keys still win on re-tag).
+- **Proof:** `tag-product.test.ts` +1 (existing `{ dummy, design_number }` → `{ dummy, design_number: new, is_catalog_image }`), red on the old code. **Limits:** products PATCH (`routes/products/products-crud.ts`) also replaces `metadata` with the client value; no web/mobile client sends it, deferred by owner 2026-11-29.
+
+## RC-217 — Queued AI jobs ran on trashed products
+
+- **Component:** `apps/api/src/jobs/studio-shoot.ts`, `apps/api/src/jobs/generate-ken-burns-video.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#28). A product trashed while its Studio Shoot job sat in the queue still got a paid generation and a new `ProductPhoto` on the trashed product; Ken Burns likewise.
+- **Root cause:** the queue is a trust boundary and the jobs re-check ownership there, but `ProductPhoto` has no `deleted_at` (soft delete lives on `Product`), and the re-checks never joined to the product's `deleted_at`. Ken Burns also read photos by `product_id` only, ignoring the job's `retailer_id`. Sibling jobs `generate-promo-video` / `ai-custom-design` / `generate-embedding` already filter `deleted_at: null`.
+- **Fix:** photo lookups add `product: { deleted_at: null }`; the Studio Shoot product lookup adds `deleted_at: null`; Ken Burns adds `retailer_id`. A trashed product now takes the existing "photo not found" path (Studio Shoot refunds its slot in `finally`).
+- **Proof:** `studio-shoot-quota.test.ts` +1 (both `where` clauses), `generate-ken-burns-video.test.ts` +1 source pin; both red on the old code. **Limits:** `tag-product` does not check `deleted_at` (tags a trashed product, no new rows); not fixed.
+
+## RC-216 — Invoice PDF button did nothing on iOS
+
+- **Component:** `apps/web/src/app/billing/page.tsx` (`InvoiceList.openInvoicePdf`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#20). Tapping an invoice's PDF button on iPhone Safari did nothing, with no message.
+- **Root cause:** the handler awaited the signed-URL fetch and only then called `window.open(url, '_blank')`; the click's user-activation is gone by then, so the popup is blocked. The `catch {}` was empty, so a fetch failure was silent too.
+- **Fix:** `window.location.assign(url)` (same tab, the pattern `openCheckout` on the same page already uses for Razorpay) and a `pdfError` line under the Invoices heading when the fetch fails.
+- **Proof:** none automated (the page has no component test; behaviour is browser popup policy). tsc clean. **Limits:** opening the PDF leaves the billing page; Back returns. Not browser/device tested.
+
+## RC-215 — Trial retailer could not switch plan, PAST_DUE could double-subscribe
+
+- **Component:** `apps/api/src/routes/billing/billing-subscription.ts` (`POST /billing/subscription`), `apps/web/src/app/billing/page.tsx`, `apps/web/src/app/billing/lib.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#18). A retailer in trial who had picked a plan and tapped another got "You already have a subscription in progress. Cancel it before changing plans." but the page showed no Cancel button. A retailer whose subscription was PAST_DUE could pick a plan and get a second live Razorpay subscription.
+- **Root cause:** the API's "in progress" check (`Subscription.status in TRIAL, ACTIVE`) and the page's Cancel gate (`retailer.plan_status === 'ACTIVE'`) read different fields with different state sets. PAST_DUE is still live at Razorpay (charge retries) but was in neither.
+- **Fix:** API block list is TRIAL/ACTIVE/PAST_DUE. Web `hasLiveSubscription(status)` with the same three states, read from the latest `subscription.status` that `GET /billing/subscription` already returns; it gates the Cancel button, `active`/`current` on the plan cards and the "cancel first" hint. `POST /billing/cancel` already accepts any non-ended plan, so it is unchanged.
+- **Proof:** `billing.test.ts` +1 (subscribe check includes PAST_DUE) and `billing/__tests__/lib.test.ts` +1 (`hasLiveSubscription` true for the three, false for CANCELLED/COMPLETED/null); both red on the old code. Not browser tested.
+
+## RC-214 — Add-on packs charged GST-inclusive while the page said GST is added
+
+- **Component:** `apps/api/src/routes/billing/billing-addons.ts` (`POST /billing/addon-checkout`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#19). The billing page says "Prices shown are ex-GST; 18% GST added at checkout", but (e.g.) a ₹149 pack charged ₹149 and its invoice would show ₹126.27 + ₹22.73 GST.
+- **Root cause:** checkout sent `pack.price_paise` straight to the Razorpay payment link and stored it as `amount_inr`; the paid path splits `amount_inr` as GST-inclusive (`computeInclusiveGst`). Subscriptions, by contrast, charge base + GST (`computeSubscriptionGst`).
+- **Fix (owner chose option B, 2026-11-29: keep the copy, charge base + 18%):** `grossPaise = computeSubscriptionGst({ basePaise: pack.price_paise }).gross`, used for the payment link `amount`, the stored `amount_inr` and the response `amount_paise`. The callback and webhook compare the paid amount to `amount_inr`, and the invoice split reads it, so nothing else changes: invoice base = pack price, GST = 18% on top (round-trip exact for any integer base).
+- **Proof:** `billing.test.ts`: the valid-pack test now pins Razorpay `amount`, stored `amount_inr` and `amount_paise` at 17582 for a 14900 pack (red first); two older tests that pinned the ex-GST charge (59900, 9900) updated to 70682 / 11682. **Limits:** retailers pay 18% more per add-on than before; payment links created before deploy still charge, and are checked against, their old amount. Admin add-on price fields should be read as ex-GST.
+
+## RC-213 — GST reports showed all-time totals for an out-of-range year
+
+- **Component:** `apps/api/src/routes/admin/admin-gst.ts` (summary, monthly, by-retailer, transactions), `apps/api/src/routes/growth/growth-gst.ts` (summary, monthly, transactions), `apps/web/src/app/admin/reports/gst/page.tsx`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#16, #17, #39). Clicking the admin year arrow back to 2019 (or past 2030) showed all-time GST totals labelled with that year; the "Orders" and "Customer" columns were always blank; moving the year while on page 3 of transactions left an empty page and the whole section (with its pager) disappeared.
+- **Root cause:** every GST handler did `safeParse` and then only applied the date filter inside `if (q.success)`, so an invalid query quietly became "no filter". The year schema was `min(2020).max(2030)` and the web arrows had no bounds. The page's types were stale: by-retailer returns `payments`, and transactions carry no customer (buyer is the retailer). The year buttons never reset `page`.
+- **Fix:** `if (!q.success) throw q.error;` right after each `safeParse`; the shared error handler answers 422 `VALIDATION_ERROR`. Year cap raised to 2100 so the current year never fails. Web: year buttons call `setPage(1)`, are disabled below 2020 and above the current year; column reads `payments` (header "Payments"); Customer column and field removed.
+- **Proof:** `addon-gst-reports.test.ts` +8: all 7 endpoints with `year=2019` answer 422 and run no query; `/admin/gst/monthly?year=2031` returns 2031. All 8 red on the old code. Web page has no test (two field renames + button props; tsc checks the types). **Limits:** mobile GST screen year arrows are still unbounded; it now gets an error instead of wrong totals.
+
+## RC-212 — "Inactive N days" campaign filter matched everyone
+
+- **Component:** `apps/api/src/routes/growth/growth-helpers.ts` (`buildAudienceWhere`), `growth-campaigns/growth-campaigns-helpers.ts` (`resolveAudienceCustomerIds`), `growth-campaigns/growth-campaigns-reactivation.ts` (`POST /growth/reactivation-suggestions`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#14). An "inactive 60 days" campaign or a reactivation suggestion went to every consented customer, including people added the day before, so they got "we miss you".
+- **Root cause:** both paths computed a cutoff (`_cutoff`) and never used it. They used to subtract customers with a recent `CustomerInteraction`; that table was dropped in the 2026-08-31 teardown and the code was left with `active = []`. No other activity signal is recorded: `Customer.last_visit_at` is never written and `ProductSale` has no customer link.
+- **Fix (owner chose the fallback):** new `inactiveSinceWhere(days)` = `last_visit_at < cutoff OR (last_visit_at IS NULL AND created_at < cutoff)`. `buildAudienceWhere` adds it when `inactive_days` is set (so every audience caller gets it), and the reactivation query spreads it into its `where`. The dead post-filter code is gone; reactivation no longer loads names/phones it never returned.
+- **Proof:** `growth-audience-inactive.test.ts` (3) pins the where clause and cutoff for `buildAudienceWhere` and `resolveAudienceCustomerIds`; `growth-campaigns-reactivation.test.ts` +1 pins it for the route with `inactive_days: 30`. Both red on the old code. **Limits:** a customer added long ago who visits again still counts as inactive until something records visits (`last_visit_at`); needs a spec (sale linked to customer, or a "mark visit" action). Separate gap seen, not fixed: `never_purchased` is not in `buildAudienceWhere` either.
+
+## RC-211 — Catalog-delegate token outlived a deactivated agent or a suspended/deleted shop
+
+- **Component:** `apps/api/src/plugins/auth.ts` (global preHandler, F-020 catalog-upload delegate branch).
+- **Symptom:** found in the 2026-11-28 bug hunt (#13). A Kanchuki team member on a CATALOG_UPLOAD ticket keeps an 8 h token. If the member was deactivated, or the shop was suspended or soft-deleted, the token still created and edited products until the ticket was closed or the token expired.
+- **Root cause:** the liveness check re-read only the ticket (`ticket_type`, `status`, `retailer_id`, `assigned_to_id`). Support sessions (`supportGrantLive`) also check `team_member.is_active` and the shop's `is_suspended`/`deleted_at`; the older catalog branch never got those checks.
+- **Fix:** the same `supportTicket.findUnique` now selects `assigned_to: { is_active }` and `retailer: { is_suspended, deleted_at }`; `stillLive` requires an active agent and a live, unsuspended shop. Otherwise 401 "This catalog upload session has ended". No extra query.
+- **Proof:** `plugins/auth-liveness.test.ts` mounts the real `authPlugin` with a real signed catalog token: live ticket/agent/shop → 200; agent deactivated, shop suspended, shop deleted → 401 each. The three 401 cases fail on the old code.
+
+## RC-210 — Staff of a deleted shop kept API access and token refresh
+
+- **Component:** `apps/api/src/plugins/auth.ts` (staff branch of the global preHandler), `apps/api/src/routes/auth.ts` (`POST /auth/refresh`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#12). After an owner soft-deleted the shop, a manager's or salesperson's existing token still read and wrote customers and products until the purge. Owner and staff of the deleted shop could also keep refreshing their session.
+- **Root cause:** the preHandler's `prisma.staff.findFirst` filtered `auth_user_id` and `is_active` only, and checked `retailer.is_suspended` but not `retailer.deleted_at`. OTP login (`routes/auth.ts` staff lookup) and the owner branch already exclude deleted shops. `/auth/refresh` (F-015) checked suspension only.
+- **Fix:** preHandler staff `where` adds `retailer: { deleted_at: null }`, so staff of a deleted shop fall to the existing 403 `RETAILER_NOT_FOUND`. Refresh selects `deleted_at` for the owner's shop and the staff member's shop; if either is deleted it signs the Supabase session out and returns 403 `ACCOUNT_DELETED`. 403, not login's 409, because the mobile client treats a refresh 403 as "session gone" and logs out (RC-202).
+- **Proof:** `plugins/auth-liveness.test.ts` (real plugin, signed HS256 Supabase JWT, where-honouring staff mock): deleted shop → 403, live shop → 200. `routes/auth-refresh.test.ts`: deleted owner → 403 + signOut, deleted shop staff → 403 + signOut, live owner/staff → 200. The deleted cases fail on the old code. **Limits:** if one auth user is active staff at two shops and one is deleted, refresh may pick the deleted row and refuse (no multi-shop staff today).
+
+## RC-209 — Dev seed could wipe any database it was pointed at
+
+- **Component:** `packages/db/prisma/seed.ts` (`main()`), run by `pnpm db:seed`, `pnpm seed` and `prisma migrate reset`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#11). No incident. A shell with a prod or staging `DATABASE_URL` running the seed would delete every collection, subscription, payment, staff row, product, customer, retailer and audit log before inserting demo data. Breaks the CLAUDE.md rule against `DELETE` without `WHERE`.
+- **Root cause:** the seed's cleanup block (15 `deleteMany()` calls) ran unconditionally. The only protection was that `kanchuki_app` has DELETE revoked (migration 125); the migrator and postgres roles still have it, and `migrate reset` is usually run with those.
+- **Fix:** new `prisma/seed-guard.ts` `assertSeedTargetIsLocal(env)`: throws if `NODE_ENV=production`, if `DATABASE_URL` is missing or unparseable, or if its host is not one of `localhost`, `127.0.0.1`, `[::1]`, `postgres`, `db` (docker-compose). Called as the first statement of `main()`, before any delete. No override env var on purpose.
+- **Proof:** `prisma/seed-guard.test.ts` (12): allows the 5 local hosts; refuses Supabase pooler/direct, Railway internal and `localhost.evil.com`; refuses production even on localhost; refuses missing/bad URL; reads `seed.ts` source and asserts the guard call comes before the first `.deleteMany(`. The seed itself was never run. **Limits:** a remote DB tunnelled to `localhost` (SSH/`railway connect`) still passes.
+
+## RC-208 — Collection bulk-send messaged customers without consent
+
+- **Component:** `apps/api/src/routes/collections.ts` (`POST /collections/:id/bulk-send`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#9). A manager picking up to 100 customers, including walk-ins saved without consent, sent the retailer's WhatsApp Business template to all of them. DPDP risk: messaging people who never opted in.
+- **Root cause:** the route's `prisma.customer.findMany` filtered by id, retailer and `deleted_at` only. Every other customer-messaging path (campaign send `growth-campaigns-send.ts`, reactivation, passport-welcome via `canMessage()`) filters `consent_given: true`; this one was written separately and missed it.
+- **Fix:** add `consent_given: true` to the `where`. The response gains `skipped` = distinct ids picked minus customers messaged, so the app can say why fewer were sent. Existing clients ignore the extra field.
+- **Proof:** `collections-bulk-send.test.ts` sends to one consented and one non-consented customer; asserts the query carries `consent_given: true`, exactly one Meta call to the consented number, and `{ sent: 1, skipped: 1 }`. Red on old code. **Limits:** mobile does not show `skipped` yet.
+
 ## RC-202 — A failed token refresh on a bad network logged out and lost offline bills
 
 - **Component:** `apps/mobile/src/lib/api/client.ts` (`refreshAccessToken`, the 401 branch of `request()`).
@@ -20,6 +239,69 @@
 - **Fix:** `null` now means only "no refresh token stored" or "API rejected it" (400/401/403). Every other failure (5xx, 429, 408, network) throws. `request()` turns that into `ApiError('NETWORK_ERROR', …, 0)` and keeps the tokens and the queue. The single-flight `refreshPromise` is reset in `finally`, so a rejected refresh cannot get stuck.
 - **Proof:** `src/lib/api/client.refresh.test.ts` (10 cases). 502/503/429/408 and network error → NETWORK_ERROR, no logout, no redirect (red on old code). After a transient failure the next 401 refreshes again. 401/403/400 and a missing refresh token still log out. **Limits:** mocked; not device-tested. The API `/auth/refresh` returns 401 when Supabase itself is unreachable, so a Supabase outage still logs out (follow-up).
 
+## RC-201 — GST periods, invoice FY and invoice date used server time, not IST
+
+- **Component:** `apps/api/src/routes/admin/admin-gst.ts`, `apps/api/src/routes/growth/growth-gst.ts`, `apps/api/src/lib/gst-invoice-number.ts` (`getFinancialYear`), `apps/api/src/jobs/generate-gst-invoice.ts` (`formatInvoiceDate`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#15). A payment at 02:00 IST on 1 Apr got an invoice number from the old FY (`KAN/25-26/…`), showed in the March GST report, and its PDF was dated 31 Mar. The same applied to every month boundary in the admin and retailer GST summary, monthly, and transactions views.
+- **Root cause:** every GST date calculation used server-local `Date` methods (`new Date(y, m, 1)`, `getMonth()`, `getFullYear()`, `toLocaleDateString` with no `timeZone`). Railway sets no TZ, so the server runs on UTC, and IST dates between 00:00 and 05:30 landed on the previous day. Tests passed because dev machines run in IST.
+- **Fix:** new `lib/ist.ts` with `istParts(date)` (IST year and month) and `istRange(year, month?)` (half-open IST month or year window). All five admin and retailer range builders, the default year, and the monthly bucketing use it. `getFinancialYear` uses `istParts`, and the invoice date is formatted with `timeZone: 'Asia/Kolkata'`.
+- **Proof:** tests pin `process.env.TZ = 'UTC'`: `ist.test.ts`, `gst-invoice-number.test.ts` (02:00 IST 1 Apr → `26-27`), `addon-gst-reports.test.ts` (admin + retailer summary bounds and monthly bucket), `generate-gst-invoice.test.ts` (PDF date `1 Apr 2026`). They fail on the old code. **Limits:** invoices already issued with a wrong FY number or date are not renumbered (they are legal documents; owner decides). Non-GST local-time code (quota periods, commission periods, admin plan/retailer month starts) was not changed.
+
+## RC-200 — Mobile flat-₹ promo saved in rupees, read as paise
+
+- **Component:** `apps/mobile/app/growth/promotion-form.tsx` (`handleSave`, edit-load `useEffect`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#8). A retailer creating a "Flat ₹" promo of 500 got ₹5 off at checkout, and the promotions list showed "₹5 off". Opening an existing FIXED promo for edit showed the paise number as rupees.
+- **Root cause:** `discount_value` is paise for FIXED everywhere else (schema comment, API `applyPromotionDiscount`, web `PromotionBanner`, mobile `promotions.tsx`), but the form passed the rupee field through unchanged in both directions.
+- **Fix:** FIXED only: `value * 100` on save, `Math.round(discount_value / 100)` on edit-load. PERCENT unchanged.
+- **Proof:** `__tests__/growth/promotion-form-paise.test.tsx` (₹500 → 50000 sent; PERCENT 10 unchanged; edit of 50000 shows 500 and re-saves 50000); the FIXED cases fail on the old code. **Limits:** mocked render, not device-tested; FIXED promos already stored in rupees are not corrected (one-off data fix, owner decides).
+
+## RC-199 — Razorpay webhook retries were rejected as stale
+
+- **Component:** `apps/api/src/routes/billing/billing-webhook.ts`, new `apps/api/src/lib/razorpay-event-dedupe.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#7). Any webhook delivery Razorpay had to retry (API down or slow for more than 5 minutes) got `401 STALE_EVENT` on every retry, so a `subscription.charged` or `refund.processed` was lost for good.
+- **Root cause:** replay protection was a 300 s age window on `created_at`, but Razorpay retries for up to 24 h and keeps the original `created_at` on every retry. The window could not tell a replay from a genuine retry.
+- **Fix:** dedupe on `x-razorpay-event-id` (same id on every retry): Redis `SET NX` with a 48 h TTL; a processed id is answered 200 `duplicate: true` without touching the DB. The age bound is now 48 h. A route `onResponse` hook releases the id on any 5xx so Razorpay's retry is processed. Redis unreachable = process anyway (handlers are idempotent on their own rows). Same client pattern and VITEST bypass as `sell-idempotency.ts`.
+- **Proof:** `billing.test.ts`: 10-minute-old retry processed (refused by old code), >48 h still `STALE_EVENT`, replay of a claimed id = 200 no-op, 5xx releases the id. **Limits:** dedupe module mocked in tests, no live Redis/Razorpay run. Out-of-order events not handled. If the process dies with no response at all, the id stays claimed and the retry is answered as a duplicate.
+
+## RC-198 — A paid add-on was never credited if the retailer closed the tab
+
+- **Component:** `apps/api/src/routes/billing/billing-addons.ts` (`completeAddonPurchase`), `apps/api/src/routes/billing/billing-webhook.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#6). Paying for an add-on pack and closing the Razorpay page before the redirect left the purchase `PENDING`: money taken, nothing credited, no invoice.
+- **Root cause:** only the browser redirect to `GET /billing/addon-callback` credited the pack. The webhook had no `payment_link.paid` branch, so there was no server-to-server path.
+- **Fix:** the verify + claim + credit + invoice step is now one exported `completeAddonPurchase()` used by both the callback and a new webhook `payment_link.paid` branch (purchase found by `razorpay_order_id` = payment link id, `status: PENDING`). The PENDING→COMPLETED compare-and-set means whichever path arrives second gets `already` and nothing is written twice. A failed credit transaction returns 500 so Razorpay retries.
+- **Proof:** `billing.test.ts`: `payment_link.paid` credits + invoices a PENDING purchase; after the callback already completed it, 200 and nothing written; wrong amount marks FAILED and credits nothing; credit txn failure returns 500. **Limits:** mocked Prisma/Razorpay. Needs the owner to enable `payment_link.paid` on the Razorpay webhook. Purchases already stuck PENDING before this fix need a one-off reconcile against Razorpay.
+
+## RC-197 — Legacy add-on packs could be bought for nothing
+
+- **Component:** `apps/api/src/routes/billing/billing-addons.ts` (`canCredit`, `POST /billing/addon-checkout`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#5). A retailer whose plan made a resource unlimited (or had no limit row) could buy e.g. "Extra 100 crops", pay, get a GST invoice, and receive no credit.
+- **Root cause:** the checkout called `canCredit` for try-on packs only, and `canCredit` hard-coded `TRY_ON_GENERATION`. The callback credits only a limited resource, so for the five legacy pack types the check that prevents an empty sale never ran.
+- **Fix:** `canCredit(retailerId, plan, resourceType)` checks the pack's own resource for every pack type; a refused legacy pack returns 422 before any Razorpay link or purchase row exists.
+- **Proof:** `billing.test.ts` `it.each` (limit -1, no row): 422, no fetch, no purchase row; fails on the old code. **Limits:** mocked; packs already sold this way before the fix are not refunded automatically.
+
+## RC-196 — Deletion Vault snapshots never landed
+
+- **Component:** `packages/db/src/vault.ts` (`vaultDelete`, `getVaultClient`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#3, #4). Matches the "vault broken" note from the 2026-11-21 R2 incident. Hard deletes left no vault copy; only `[vault] write failed` in logs.
+- **Root cause:** (#3) Prisma `create` on Postgres is `INSERT … RETURNING`; RETURNING needs SELECT, and the vault role is INSERT-only by design, so every write was denied and the catch only logged it. (#4) `_initAttempted = true` was set before the awaited dynamic import, so concurrent first callers (e.g. `Promise.all` of snapshots in a retailer delete) got `null` and silently skipped.
+- **Fix:** `createMany` (plain INSERT; `id` is a client-side cuid) and one shared init promise that every caller awaits.
+- **Proof:** `vault-write.test.ts`: 3 concurrent cold calls → 1 client, 3 `createMany`, 0 `create`; fails on the old code. **Limits:** mocked client; live vault grant not verified (separate Railway Postgres); the admin vault read page uses SELECT and still needs a read-capable role.
+
+## RC-195 — A deactivated Super Admin's team token still unlocked /v1/team
+
+- **Component:** `apps/api/src/routes/admin-auth.ts` (`verifyAdminSession`), caller `routes/team/team-helpers.ts` (`teamAuthPreHandler`).
+- **Symptom:** found in the 2026-11-28 bug hunt (#2). A SUPER_ADMIN member deactivated or demoted after login could send the old team JWT as `x-admin-key` and act as unscoped Super Admin over /v1/team (e.g. create a new SUPER_ADMIN) until the 12 h token expired.
+- **Root cause:** `verifyAdminSession`'s team-token fallback read the `role` claim straight from the JWT. `adminSessionInfo` already re-read the member from the DB (RC-092), but this one path bypassed it.
+- **Fix:** `verifyAdminSession(token)` = `(await adminSessionInfo(token))?.role === 'SUPER_ADMIN'`, so every team token goes through the DB re-read of `role` + `is_active`.
+- **Proof:** `admin-role-escalation.test.ts`: role comes from the DB row not the claim; deactivated and deleted members refused. **Limits:** local tests only.
+
+## RC-194 — Spoofed X-Forwarded-For passed the admin IP allowlist and per-IP rate limits
+
+- **Component:** `apps/api/src/index.ts` (Fastify `trustProxy`); consumers: admin IP allowlist in `routes/admin-auth.ts`, global + login/OTP rate limiters keyed on `request.ip`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#1). A client sending `X-Forwarded-For: <allowlisted ip>` passed the admin allowlist; rotating the value gave unlimited admin login / OTP attempts.
+- **Root cause:** `trustProxy: true` trusts every hop, so `request.ip` is the leftmost XFF entry, which the client controls.
+- **Fix:** prod `trustProxy: 1`: trust only Railway's edge, the one proxy in front (api.kanchuki.app CNAMEs to `*.up.railway.app`, no CDN). Add a hop if a CDN is ever put in front.
+- **Proof:** `admin-role-escalation.test.ts` "trustProxy hop count": Fastify with `trustProxy: 1` returns the rightmost entry, ignoring the spoofed leftmost one. **Limits:** hop count assumed from DNS; confirm after deploy that the office IP still passes the allowlist.
 ## RC-185 — My Style hid a saved palette whenever the feed failed
 
 - **Component:** `apps/web/src/app/(shopper)/my-style/page.tsx`, `apps/api/src/routes/public/public-my-style.ts`.

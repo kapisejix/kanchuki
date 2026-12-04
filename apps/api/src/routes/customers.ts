@@ -6,26 +6,27 @@ import { z } from 'zod';
 import { isRealOwner, maskPhoneForRequest } from '../plugins/auth.js';
 import { notFound, validationError } from '../plugins/error-handler.js';
 
-const CustomerSchema = z.object({
+// RC-227: optional fields are .nullish() so an edit screen can clear them with null.
+export const CustomerSchema = z.object({
   name: z.string().min(1).max(200),
   phone: z
     .string()
     .min(10)
     .max(15)
     .refine((v) => isValidIndianPhone(v), 'Enter a valid 10-digit Indian mobile number'),
-  email: z.string().email().max(320).optional(),
-  address_line1: z.string().max(200).optional(),
-  address_line2: z.string().max(200).optional(),
-  city: z.string().max(100).optional(),
-  state: z.string().max(100).optional(),
-  pincode: z.string().max(10).optional(),
+  email: z.string().email().max(320).nullish(),
+  address_line1: z.string().max(200).nullish(),
+  address_line2: z.string().max(200).nullish(),
+  city: z.string().max(100).nullish(),
+  state: z.string().max(100).nullish(),
+  pincode: z.string().max(10).nullish(),
   pref_colors: z.array(z.string().max(50)).max(20).optional().default([]),
   pref_styles: z.array(z.string().max(100)).max(10).optional().default([]),
   pref_fabrics: z.array(z.string().max(100)).max(10).optional().default([]),
-  budget_min: z.number().int().min(0).max(100_000_000).optional(),
-  budget_max: z.number().int().min(0).max(100_000_000).optional(),
+  budget_min: z.number().int().min(0).max(100_000_000).nullish(),
+  budget_max: z.number().int().min(0).max(100_000_000).nullish(),
   usual_size: z.enum(SIZE_OPTIONS).optional().nullable(),
-  notes: z.string().max(2000).optional(),
+  notes: z.string().max(2000).nullish(),
   // Retailer attests the customer agreed (in-store) to WhatsApp offers/updates.
   // Campaign send filters on this — false (the Prisma default) = never messaged.
   consent_given: z.boolean().optional(),
