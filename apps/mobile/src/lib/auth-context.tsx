@@ -11,6 +11,7 @@ import {
 
 import { clearRequestCache, getToken } from './api';
 import { emitAuthChange, setAuthChangeListener } from './auth-events';
+import { clearDelegateState } from './catalog-delegate';
 import { clearPersistedCache } from './offline-persister';
 import { unregisterPush } from './push-notifications';
 import { deleteItem, getItem } from './storage';
@@ -132,6 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // RC-107: one cleanup for every path to logged-out (button, 401 refresh failure, team
         // 401). Idempotent with signOut's own key deletion.
         void Promise.all(AUTH_KEYS.map((key) => deleteItem(key))).catch(() => {});
+        void clearDelegateState().catch(() => {}); // RC-203
         void clearPersistedCache();
         setPendingNav(null);
         setIsTeamMember(false);

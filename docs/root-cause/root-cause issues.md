@@ -231,6 +231,14 @@
 - **Fix:** add `consent_given: true` to the `where`. The response gains `skipped` = distinct ids picked minus customers messaged, so the app can say why fewer were sent. Existing clients ignore the extra field.
 - **Proof:** `collections-bulk-send.test.ts` sends to one consented and one non-consented customer; asserts the query carries `consent_given: true`, exactly one Meta call to the consented number, and `{ sent: 1, skipped: 1 }`. Red on old code. **Limits:** mobile does not show `skipped` yet.
 
+## RC-203 — Logout left the support/catalog delegate session behind
+
+- **Component:** `apps/mobile/src/lib/auth-context.tsx` (`authed:false` handler), `apps/mobile/src/lib/catalog-delegate.ts`.
+- **Symptom:** found in the 2026-11-28 bug hunt (#31). A team member's support grant expires → logout → the next retailer logs in on the same phone: the support banner still shows, push registration is skipped, and tapping Exit writes the old team JWT over the retailer's token.
+- **Root cause:** the delegate swap stores `team_auth_token_backup` and `catalog_delegate_info`, but `AUTH_KEYS` did not list them, so no logout path deleted them. The banner and root layout only re-read delegate state on `onDelegateChange`, which logout never fired.
+- **Fix:** new `clearDelegateState()` in `catalog-delegate.ts` deletes both keys and notifies listeners, without restoring the backup token (unlike `exitCatalogSession`). The `authed:false` handler calls it, so button logout, 401 refresh failure and team 401 are all covered.
+- **Proof:** `auth-context.test.tsx` case "authed:false also drops the catalog/support delegate keys and notifies listeners (RC-203)" (red on old code). **Limits:** mocked storage; not device-tested.
+
 ## RC-202 — A failed token refresh on a bad network logged out and lost offline bills
 
 - **Component:** `apps/mobile/src/lib/api/client.ts` (`refreshAccessToken`, the 401 branch of `request()`).

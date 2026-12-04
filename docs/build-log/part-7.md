@@ -1324,3 +1324,13 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Migrations | None. |
 | Local runs | mobile vitest 69 files / 746 tests green; Biome clean on changed files; mobile tsc: 3 errors in untouched files from stale worktree deps (RN 0.81.5 installed vs 0.88.1), none in changed files. |
 | Not done | API `/auth/refresh` maps Supabase-unreachable to 401, so a Supabase outage still logs out (follow-up, API side). Not device-tested. |
+## 2026-11-29 — RC-203: logout clears support/catalog delegate session
+
+| Area | Change |
+|---|---|
+| Why | Bug hunt #31. `team_auth_token_backup` / `catalog_delegate_info` were not in `AUTH_KEYS`, so they survived logout: stale support banner, push reg skipped, Exit restored the old team JWT over the next user's token. |
+| Fix | `catalog-delegate.ts`: new `clearDelegateState()` (delete both keys + notify, no token restore). `auth-context.tsx` `authed:false` handler calls it. Branch `fix/mobile-logout-delegate-keys` off `feat/expo-sdk-58` (PR onto #379). |
+| Tests | 1 new case in `src/lib/auth-context.test.tsx` (red on old code). |
+| Migrations | None. |
+| Local runs | mobile vitest 68 files / 737 tests green; Biome clean on changed files; mobile tsc: same 3 stale-deps errors in untouched files, none in changed files. |
+| Not done | Not device-tested. |
