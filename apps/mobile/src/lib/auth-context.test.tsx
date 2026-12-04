@@ -5,6 +5,7 @@ import renderer, { act } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type AuthContextValue, AuthProvider, useAuth } from './auth-context';
 import { emitAuthChange } from './auth-events';
+import { onDelegateChange } from './catalog-delegate';
 
 // ── Module mocks ──────────────────────────────────────────────────
 // The provider's dep tree pulls in the full API client (expo-file-system +
@@ -188,6 +189,26 @@ describe('AuthProvider', () => {
     expect(get()!.status).toBe('unauthenticated');
     expect(store.size).toBe(0);
     expect(clearPersistedCache).toHaveBeenCalledTimes(1);
+  });
+
+  it('authed:false also drops the catalog/support delegate keys and notifies listeners (RC-203)', async () => {
+    store.set('auth_token', 'support-jwt');
+    store.set('team_auth_token_backup', 'team-jwt');
+    store.set('catalog_delegate_info', '{"shop_name":"A","ticket_id":"t","support":{}}');
+    const delegateListener = vi.fn();
+    const off = onDelegateChange(delegateListener);
+    const { flush } = await mount();
+    await flush();
+
+    act(() => {
+      emitAuthChange({ authed: false });
+    });
+    await flush();
+    off();
+
+    expect(store.has('team_auth_token_backup')).toBe(false);
+    expect(store.has('catalog_delegate_info')).toBe(false);
+    expect(delegateListener).toHaveBeenCalled();
   });
 
   it('navigates to the pending destination only after an authed:true flip', async () => {

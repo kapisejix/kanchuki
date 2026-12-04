@@ -3,11 +3,7 @@
  * see packages/ai/src/image-compress.ts), overwriting each object IN PLACE
  * so public URLs and DB references keep working unchanged.
  *
- * Deliberately skipped by default (substrings):
- *   - 'measurements/'      — customer body photos feed AI measurement
- *                            extraction; accuracy beats bytes.
- *   - '/kyc/'              — GST/Aadhaar document photos; legibility first.
- *   - 'backups/'           — gzipped DB dumps are not images anyway.
+ * Skipped: every key `isCompressExcluded` (packages/shared) matches — same list as the cron.
  *
  * Usage:
  *   npx tsx scripts/compress-r2-images.ts            # dry run (default) — compresses in memory, uploads nothing
@@ -23,6 +19,7 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { compressImageToTarget } from '../packages/ai/src/image-compress.js';
+import { isCompressExcluded } from '../packages/shared/src/constants/index.js';
 
 try {
   process.loadEnvFile('.env');
@@ -35,7 +32,6 @@ try {
 // breaks strict decoders — same rule as the mobile client compressor and the
 // daily maintenance cron (apps/api/src/jobs/compress-r2-images.ts).
 const IMAGE_EXTS = ['.jpg', '.jpeg'];
-const EXCLUDE_SUBSTRINGS = ['measurements/', '/kyc/', 'backups/', 'catalog-pdf'];
 const CONCURRENCY = 4;
 
 function requireEnv(name: string): string {
@@ -81,7 +77,7 @@ interface Outcome {
 async function processObject(key: string, size: number, outcomes: Outcome[]): Promise<void> {
   const lower = key.toLowerCase();
   const isImage = IMAGE_EXTS.some((ext) => lower.endsWith(ext));
-  const excluded = EXCLUDE_SUBSTRINGS.some((s) => key.includes(s));
+  const excluded = isCompressExcluded(key);
   if (!isImage || excluded) {
     outcomes.push({ key, before: size, after: size, kind: 'skipped' });
     return;

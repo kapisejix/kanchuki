@@ -29,6 +29,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 // Every GST amount from the API is integer paise (RC-109), and may be omitted
 // on an empty ledger — inrFromPaise converts and never throws on a missing number.
 const inr = inrFromPaise;
+const GST_MIN_YEAR = 2020;
 
 // ─── Main Screen ──────────────────────────────────────────────────
 
@@ -98,7 +99,9 @@ export default function GstScreen() {
           {/* Year selector */}
           <View className="flex-row items-center gap-1 bg-lavender-50 rounded-2xl p-1 border border-lavender-200">
             <AnimatedPressable
-              onPress={() => setSelectedYear((y) => y - 1)}
+              // RC-228: the API takes 2020..2100; no GST data before 2020 or after this year.
+              onPress={() => setSelectedYear((y) => Math.max(GST_MIN_YEAR, y - 1))}
+              disabled={selectedYear <= GST_MIN_YEAR}
               hitSlop={8}
               className="w-8 h-8 rounded-xl items-center justify-center bg-white border border-lavender-200"
             >
@@ -111,7 +114,8 @@ export default function GstScreen() {
               {selectedYear}
             </Text>
             <AnimatedPressable
-              onPress={() => setSelectedYear((y) => y + 1)}
+              onPress={() => setSelectedYear((y) => Math.min(currentYear, y + 1))}
+              disabled={selectedYear >= currentYear}
               hitSlop={8}
               className="w-8 h-8 rounded-xl items-center justify-center bg-white border border-lavender-200"
             >

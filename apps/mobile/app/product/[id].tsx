@@ -531,6 +531,7 @@ export default function ProductDetailScreen() {
         onPostToSocial={studio.handlePostStudioResultToSocial}
         productCategory={product.category ?? undefined}
         productName={product.name ?? undefined}
+        productAudience={product.audience}
         productId={product.id}
       />
 

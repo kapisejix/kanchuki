@@ -408,6 +408,25 @@ export const R2_PATHS = {
     `invoices/subscription/${retailerId}/${token}.pdf`,
 } as const;
 
+/**
+ * R2 keys the bulk compressor (daily cron + scripts/compress-r2-images.ts) must never
+ * re-encode down to its 80 KB budget: AI body photos and KYC documents need full detail,
+ * backups/catalog PDFs aren't display images, staged uploads aren't verified yet, posters
+ * (retailers/<id>/designs/) are rendered at a 450 KB budget, and `*-original.<ext>` is the
+ * retailer's raw photo kept beside a cleaned one (apps/api/src/lib/photo-cleanup.ts).
+ */
+export const COMPRESS_EXCLUDE_SUBSTRINGS = [
+  'measurements/',
+  '/kyc/',
+  'backups/',
+  'catalog-pdf',
+  'uploads/pending/',
+  '/designs/',
+];
+export function isCompressExcluded(key: string): boolean {
+  return COMPRESS_EXCLUDE_SUBSTRINGS.some((s) => key.includes(s)) || /-original\.[^./]+$/.test(key);
+}
+
 // ─── F-032 AI Studio Shoots — template presets (2026-08-13) ───────
 // PhotoRoom-style TEMPLATE-ONLY generation (no free-text prompts): the
 // retailer picks a preset, the API sends a fixed prompt to FLUX Kontext.
@@ -620,7 +639,11 @@ export function demographicForCategory(
   // A retailer-set audience beats the keyword guess below.
   if (audience) return AUDIENCE_DEMOGRAPHIC[audience];
   const s = `${category ?? ''} ${name ?? ''}`.toLowerCase();
-  const kid = /\b(kid|kids|kid'?s|child|children|toddler|infant|baby)\b/.test(s);
+  // RC-233: "baby pink" / "baby blue" is a colour, not an age.
+  const kid =
+    /\b(kid|kids|kid'?s|child|children|toddler|infant|bab(?:y(?![ -](?:pink|blue)\b)|ies))\b/.test(
+      s,
+    );
   const teen = /\b(teen|teens|teenage|teenager|junior)\b/.test(s);
   const girl = /\b(girl|girls|girl'?s)\b/.test(s);
   const boy = /\b(boy|boys|boy'?s)\b/.test(s);
@@ -823,6 +846,9 @@ export const QUEUES = {
   // Cron-only, low-volume jobs share one queue — one Worker dispatches by job.name
   // instead of 4 separate Workers each holding their own duplicated Redis connection.
   MAINTENANCE: 'kanchuki-maintenance',
+  // RC-224: long batch jobs (backup, R2 compress/measure, backfills, ffmpeg) on their own
+  // concurrency-1 lane, so they never hold the 5-min publish tick or GST invoices behind them.
+  MAINTENANCE_HEAVY: 'kanchuki-maintenance-heavy',
 } as const;
 
 // ─── Collection Slug Config ───────────────────────────────────────

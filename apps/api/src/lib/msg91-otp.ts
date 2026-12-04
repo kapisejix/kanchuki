@@ -25,7 +25,7 @@
 //
 // Env: MSG91_AUTHKEY + MSG91_TEMPLATE_ID on the API service (same values the
 // Supabase send-sms-hook uses — copy them into the API Railway env).
-import { randomInt, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { normalizeIndianPhone } from '@kanchuki/shared';
 import { Redis } from 'ioredis';
 import { AppError } from '../plugins/error-handler.js';
@@ -117,6 +117,50 @@ function safeEqual(a: string, b: string): boolean {
   const bufB = Buffer.from(b);
   if (bufA.length !== bufB.length) return false;
   return timingSafeEqual(bufA, bufB);
+}
+
+// ─── Per-phone session lock (RC-225) ───────────────────────────────
+
+const SESSION_LOCK_KEY = (phone: string) => `otp:session-lock:${phone}`;
+const SESSION_LOCK_TTL_SEC = 10; // a mint is ~1-2 Supabase round trips; TTL frees a crashed holder
+const SESSION_LOCK_WAIT_MS = 5_000;
+const SESSION_LOCK_POLL_MS = 100;
+
+/**
+ * Serializes session minting per phone across replicas. ensureSupabaseSession sets a fresh
+ * random password then signs in with it, so two concurrent verifies for one phone (auto-verify
+ * + Verify tap) overwrote each other's password and one 500'd. Fails open: Redis down, or the
+ * lock still held after 5 s, runs `fn` anyway — login availability beats the rare race.
+ */
+export async function withPhoneSessionLock<T>(phone: string, fn: () => Promise<T>): Promise<T> {
+  if (!redisAvailable()) return fn();
+  const redis = getOtpRedis();
+  const key = SESSION_LOCK_KEY(phone);
+  const token = randomBytes(8).toString('hex');
+  let held = false;
+  try {
+    await awaitRedisReady(redis);
+    const deadline = Date.now() + SESSION_LOCK_WAIT_MS;
+    while (!held && Date.now() < deadline) {
+      held = (await redis.set(key, token, 'EX', SESSION_LOCK_TTL_SEC, 'NX')) === 'OK';
+      if (!held) await new Promise((r) => setTimeout(r, SESSION_LOCK_POLL_MS));
+    }
+    if (!held) console.warn(`[auth] session lock wait timed out for ${phone}; continuing`);
+  } catch (err) {
+    console.warn('[auth] session lock unavailable; continuing without it:', err);
+  }
+  try {
+    return await fn();
+  } finally {
+    // ponytail: get+del is not atomic; a holder past its 10 s TTL could free the next
+    // holder's lock. Lua compare-and-delete if that ever matters.
+    if (held) {
+      await redis
+        .get(key)
+        .then((v) => (v === token ? redis.del(key) : 0))
+        .catch(() => undefined);
+    }
+  }
 }
 
 // ─── Send ───────────────────────────────────────────────────────────

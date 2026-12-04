@@ -10,6 +10,7 @@ import {
 import { getSecret, prisma } from '@kanchuki/db';
 import {
   type Demographic,
+  type ProductAudienceValue,
   type STUDIO_ENGINES,
   demographicForCategory,
   isTopOnlyGarment,
@@ -159,10 +160,14 @@ const PERSON_CLAUSE: Record<Demographic, string> = {
 /** Explicit demographic (admin bench) wins; otherwise infer from the product. */
 function resolveDemographic(
   explicit: string | undefined,
-  product?: { category?: string | null; name?: string | null },
+  product?: {
+    category?: string | null;
+    name?: string | null;
+    audience?: ProductAudienceValue | null;
+  },
 ): Demographic {
   if (explicit && explicit in PERSON_CLAUSE) return explicit as Demographic;
-  return demographicForCategory(product?.category, product?.name);
+  return demographicForCategory(product?.category, product?.name, product?.audience);
 }
 
 /**
@@ -465,6 +470,8 @@ export interface StudioProduct {
   fabric?: string | null;
   pattern?: string | null;
   embellishments?: string[];
+  /** Retailer-set audience; beats the category keyword guess for the person clause (RC-221). */
+  audience?: ProductAudienceValue | null;
   /** Shoulder-to-hem garment length in cm — retailer data, never inferred. */
   length_cm?: number | null;
   /** Overrides the per-demographic model height (cm) — admin bench. */
