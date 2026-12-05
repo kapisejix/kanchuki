@@ -161,6 +161,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (status !== 'authenticated' || !pendingNav) return;
     const dest = pendingNav;
+    // Consume-once: navigation must run after commit (guards flipped), so this
+    // stays an effect; clearing the pending value here is intended.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setPendingNav(null);
     router.navigate(dest as Href);
   }, [status, pendingNav]);

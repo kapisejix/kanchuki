@@ -2,7 +2,7 @@ import { COLORS } from '@kanchuki/shared';
 import Constants from 'expo-constants';
 import * as ImagePicker from 'expo-image-picker';
 import { AlertTriangle, Bug, Camera, Send, X } from 'lucide-react-native';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -76,16 +76,14 @@ export function ReportProblem({
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
-  // Auto-fill description from error context
-  useEffect(() => {
-    if (errorContext?.errorMessage && !description) {
-      setDescription(`Error: ${errorContext.errorMessage}`);
-    }
-  }, [errorContext, description]);
-
-  // Reset state when modal opens
-  useEffect(() => {
-    if (visible) {
+  // Reset state when the modal opens (or opens with a different error), then
+  // auto-fill the description from the error context. Both adjust state during
+  // render, not in effects (React "adjusting state on prop change").
+  const openedFor = visible ? (errorContext ?? 'none') : null;
+  const [syncedFor, setSyncedFor] = useState<typeof openedFor>(null);
+  if (openedFor !== syncedFor) {
+    setSyncedFor(openedFor);
+    if (openedFor) {
       setSubmitted(false);
       if (!errorContext) {
         setDescription('');
@@ -95,7 +93,10 @@ export function ReportProblem({
         setSeverity('MEDIUM');
       }
     }
-  }, [visible, errorContext]);
+  }
+  if (errorContext?.errorMessage && !description) {
+    setDescription(`Error: ${errorContext.errorMessage}`);
+  }
 
   const handlePickScreenshot = useCallback(async () => {
     const result = await ImagePicker.launchImageLibraryAsync({

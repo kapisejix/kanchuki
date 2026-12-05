@@ -2,7 +2,7 @@ import { DESIGN_CUSTOM_MAX_LEN } from '@kanchuki/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, ScrollView, Text, TextInput, View } from 'react-native';
 import { AnimatedPressable } from '../../src/components/AnimatedPressable';
 import { GradientButton } from '../../src/components/GradientButton';
@@ -118,6 +118,7 @@ function AiDesignBody({ templateId }: { templateId?: string }) {
   const [overlay, setOverlay] = useState<AiDesignOverlay | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const startedAt = useRef(0);
+  const [gaveUp, setGaveUp] = useState(false);
 
   const create = useMutation({
     mutationFn: () =>
@@ -138,6 +139,7 @@ function AiDesignBody({ templateId }: { templateId?: string }) {
       ),
     onSuccess: (res) => {
       startedAt.current = Date.now();
+      setGaveUp(false);
       setJobId(res.data.id);
     },
     onError: (err) => showError(err, 'Could not start the design. Try again.'),
@@ -154,7 +156,13 @@ function AiDesignBody({ templateId }: { templateId?: string }) {
   });
   const result = status.data?.data;
   const waiting = jobId !== null && !status.isError && (!result || result.status === 'PENDING');
-  const timedOut = waiting && Date.now() - startedAt.current >= GIVE_UP_MS;
+  // Give-up timer: a clock read in render would only update on a re-render.
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setTimeout(() => setGaveUp(true), GIVE_UP_MS - (Date.now() - startedAt.current));
+    return () => clearTimeout(t);
+  }, [waiting]);
+  const timedOut = waiting && gaveUp;
 
   const mine = useQuery({
     queryKey: ['ai-design', 'mine', result?.status === 'READY' ? result.id : null],

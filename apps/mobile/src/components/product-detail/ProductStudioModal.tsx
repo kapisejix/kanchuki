@@ -6,7 +6,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { AlertTriangle, CheckCircle2, Send, Sparkles, Wand2, X } from 'lucide-react-native';
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { ActivityIndicator, Modal, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { productApi } from '../../lib/api';
@@ -119,10 +119,13 @@ export function ProductStudioModal({
   // Reset the pick when the tab changes or the modal is reopened, so a fresh
   // open starts on the first style of the active tab. Depends on primitives
   // only — never on `activeList`, which is a new array on every render.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: activeTab and visible are the reset triggers
-  useEffect(() => {
+  // Adjusted during render, not in an effect.
+  const resetKey = `${activeTab}|${visible}`;
+  const [pickedFor, setPickedFor] = useState(resetKey);
+  if (resetKey !== pickedFor) {
+    setPickedFor(resetKey);
     setPickedSlug(null);
-  }, [activeTab, visible]);
+  }
 
   const handleStart = () => {
     if (selectedSlug) onStartShoot(selectedSlug);

@@ -104,6 +104,8 @@ export default function SupportSessionScreen() {
         grantId: res.data.grant_id,
         shop: r.shop_name,
         scope,
+        // Click handler, not render: the compiler flags it anyway.
+        // eslint-disable-next-line react-hooks/purity
         deadline: Date.now() + res.data.answer_within_seconds * 1000,
       });
     } catch (err) {

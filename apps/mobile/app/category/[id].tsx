@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ChevronLeft, FolderOpen, ImagePlus, Pencil, Plus, Trash2, X } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -57,14 +57,18 @@ function EditCategoryModal({
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: visible is the reset trigger (reopening the modal discards unsaved edits)
-  useEffect(() => {
-    if (category) {
-      setName(category.name);
-      setImageUrl(category.image_url);
+  // Reset on open (reopening the modal discards unsaved edits) or a new category.
+  // Adjusted during render, not in an effect (React "adjusting state on prop change").
+  const openedFor = visible ? category : null;
+  const [syncedFor, setSyncedFor] = useState<typeof openedFor>(null);
+  if (openedFor !== syncedFor) {
+    setSyncedFor(openedFor);
+    if (openedFor) {
+      setName(openedFor.name);
+      setImageUrl(openedFor.image_url);
       setImageR2Key(null);
     }
-  }, [category, visible]);
+  }
 
   const handlePickImage = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
