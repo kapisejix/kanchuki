@@ -93,7 +93,7 @@ Run every published style on the items it applies to (by audience), not all 26 �
 - **Phase A (engine shoot-out):** 5 styles × ~10 applicable items × 6 engines × 1 seed is about 300 images. Estimated cost and per-engine prices go here once the lab shows them. No numbers are guessed in advance.
 - **Cost per sellable image** = total ₹ ÷ sellable outputs. Target: fits inside the Starter ₹4,999 plan's Studio quota with margin. Check against `plan_pricing` before sign-off.
 
-## 7. Data model (proposed, Prisma; migration `173_rnd_lab`, owner applies)
+## 7. Data model (proposed, Prisma; migration `175_rnd_lab`, owner applies)
 
 Follows `docs/DATABASE.md` principles: `created_at`/`updated_at` everywhere, RLS on every table, admin-only access, no retailer FK.
 
@@ -223,7 +223,7 @@ model RndPromotion {
 
 ## 8. Build plan (after this file is approved — admin + API only)
 
-1. Migration `173_rnd_lab` + Prisma models + RLS (owner applies). Update `docs/DATABASE.md`.
+1. Migration `175_rnd_lab` + Prisma models + RLS (owner applies). Update `docs/DATABASE.md`.
 2. Prompt builders get an optional `overrides` arg (no behaviour change, pinned by a test).
 3. API `/v1/admin/rnd/*`: topics, versions, test items, matrix run (enqueue + estimate), runs list, scores, promote/rollback. Admin route guard + tests.
 4. BullMQ worker `rnd-studio`, which reuses `runTwoStepStudio` and the engine clients. Cap check at enqueue.
@@ -237,8 +237,8 @@ The checks before every push (GitHub Actions is blocked): `tsc`, `biome`, the AP
 
 **Owner rule (2026-11-28): no R&D code until the owner finalizes this spec.** Everything below is design notes only. A trial step-2 edit was made and reverted the same day; nothing is committed.
 
-Step 1 (migration `173_rnd_lab`), notes for when the build starts:
-- Number 173 was still free on `main` and on every remote branch on 2026-11-28. Check again before writing it.
+Step 1 (migration `175_rnd_lab`), notes for when the build starts:
+- Number 175 is next free on `main` (2026-12-05; 173 + 174 taken since this spec was drafted). Check again before writing it.
 - **RLS correction to §7:** the API connects as `kanchuki_app`, not as a BYPASSRLS service role. ENABLE with no policy would make the API see 0 rows (RC-030). Use the house pattern from migrations 166/171: a `backend_roles_full_access` policy `FOR ALL TO kanchuki_app, kanchuki_purge`, then ENABLE. Skip with a WARNING if the roles are missing. Still no public/anon policy.
 - Grants come from ALTER DEFAULT PRIVILEGES (SELECT/INSERT/UPDATE, no DELETE, RC-049). Lab tables are not business tables: no `prevent_hard_delete` trigger, not in `BUSINESS_MODELS`.
 - The ids in §7 use `uuid()`. The rest of the schema uses `cuid()`. Decide which before building.
