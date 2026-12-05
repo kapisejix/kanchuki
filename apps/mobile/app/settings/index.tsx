@@ -1475,9 +1475,7 @@ export default function SettingsScreen() {
             icon={<FolderKanban size={18} color={primaryColor} />}
             label="Product Categories"
             subtitle="Group products for customer browsing"
-            // Explicit group: bare '/category' resolves to the root app/category/
-            // folder under expo-router 58 (no index there → dead tap).
-            onPress={() => router.push('/(tabs)/category')}
+            onPress={() => router.push('/category')}
           />
 
           {!isStaff && (

@@ -216,19 +216,9 @@ export default function TabsLayout() {
           headerShown: false,
         }}
       />
-      <Tabs.Screen
-        name="customers"
-        options={{
-          href: null,
-        }}
-      />
-      <Tabs.Screen
-        name="category"
-        options={{
-          href: null,
-          headerShown: false,
-        }}
-      />
+      {/* customers + category live in the root stack (app/customers.tsx,
+          app/category/index.tsx): expo-router 58 redirects a focused
+          href:null tab back to the initial tab, so they could not open. */}
     </Tabs>
   );
 }

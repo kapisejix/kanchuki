@@ -42,7 +42,7 @@ describe('buildGoogleReviewAskMessage', () => {
 });
 
 describe('customers screen', () => {
-  const src = readFileSync(join(__dirname, '../../app/(tabs)/customers.tsx'), 'utf8');
+  const src = readFileSync(join(__dirname, '../../app/customers.tsx'), 'utf8');
   it('uses the helper, owner-only, with label and 44px target', () => {
     expect(src).toContain('canAskGoogleReview(');
     expect(src).toContain('staffRole === null');
