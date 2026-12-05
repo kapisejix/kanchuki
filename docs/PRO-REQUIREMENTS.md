@@ -1376,6 +1376,8 @@ Full spec, rationale, and exact file:line targets: `CLAUDE.md` "Built" section +
 
 ## 14. F-024 DB-Backed Default Shop-By Categories + AI Auto-Category Assignment — ✅ BUILT 2026-08-04 (commit `be02012`)
 
+> **2026-12-05 — default seeding retired (owner decision, PR #414).** New stores start with no categories; the retailer adds their own. `DefaultProductCategory` table + admin page are kept, unused, so seeding can return. AI auto-assignment (`resolveCategoryId`) unchanged: no matching category → product stays uncategorized. Onboarding now asks Women / Men / Kids (`Retailer.segments`, migration 174). The design below is history.
+
 **User ask (verbatim intent):** the "Shop By Categories" nav list must live in the database, not as a hardcoded array in code, and AI tagging must auto-assign each uploaded product to the right one so the retailer never manually picks a category. Retailer can still add their own on top (already possible today).
 
 **Requested default set (15 garment-type entries + 2 special entries):**
