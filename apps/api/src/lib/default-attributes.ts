@@ -34,8 +34,7 @@ export async function resolveAttributeNames(
 }
 
 /**
- * Style/Occasion/Fabric taxonomy — same seed-once-at-signup pattern as
- * seedDefaultCategories (default-categories.ts). Copies the admin-editable
+ * Style/Occasion/Fabric taxonomy, seeded once at signup. Copies the admin-editable
  * DefaultProductAttribute template into one retailer's own ProductAttribute
  * rows, across all three kinds in one query. Called at onboarding (auth.ts
  * self-serve signup, team-retailers.ts agent-created signup). Idempotent and

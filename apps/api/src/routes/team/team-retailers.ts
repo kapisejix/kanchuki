@@ -5,7 +5,6 @@ import { createId } from '@paralleldrive/cuid2';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { seedDefaultAttributes } from '../../lib/default-attributes.js';
-import { seedDefaultCategories } from '../../lib/default-categories.js';
 import { forbidden, validationError } from '../../plugins/error-handler.js';
 import { deriveTerritoryFromPincode, requireRole, teamAuthPreHandler } from './team-helpers.js';
 
@@ -67,9 +66,8 @@ export const teamRetailersRoutes: FastifyPluginAsync = async (server) => {
       select: { id: true, shop_name: true, phone: true, territory_id: true, onboarded_by_id: true },
     });
 
-    // F-024: agent-created retailers get the default Shop-By-Categories
-    // template seeded too (idempotent, safe on the upsert's update path).
-    await seedDefaultCategories(retailer.id);
+    // Agent-created retailers get the attribute taxonomy seeded too
+    // (idempotent). No default categories: the retailer adds their own.
     await seedDefaultAttributes(retailer.id);
 
     let overCapacity = false;

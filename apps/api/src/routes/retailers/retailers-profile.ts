@@ -41,6 +41,11 @@ const UpdateRetailerSchema = z.object({
     .nullable()
     .optional(),
   categories: z.array(z.string().max(50)).max(10).optional(),
+  // Who the store sells for (onboarding Women/Men/Kids chips, migration 174). Any combination.
+  segments: z
+    .array(z.enum(['LADIES', 'MEN', 'KIDS']))
+    .max(3)
+    .optional(),
   // F-009: separate WhatsApp business number (falls back to phone if unset)
   whatsapp_number: z
     .union([WhatsAppNumberSchema, z.literal('')])
@@ -290,6 +295,9 @@ export const retailersProfileRoutes: FastifyPluginAsync = async (server) => {
         ? { whatsapp_number: profileFields.whatsapp_number || null }
         : {}),
       ...(profileFields.categories !== undefined ? { categories: profileFields.categories } : {}),
+      ...(profileFields.segments !== undefined
+        ? { segments: [...new Set(profileFields.segments)] }
+        : {}),
       ...(profileFields.preferred_locale !== undefined
         ? { preferred_locale: profileFields.preferred_locale }
         : {}),

@@ -6,7 +6,6 @@ import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { supabase } from '../index.js';
 import { seedDefaultAttributes } from '../lib/default-attributes.js';
-import { seedDefaultCategories } from '../lib/default-categories.js';
 import {
   isMsg91OtpConfigured,
   otpTestBypassActive,
@@ -697,12 +696,10 @@ export const authRoutes: FastifyPluginAsync = async (server) => {
       );
     }
 
-    // F-024: on signup, seed this retailer's Shop-By-Categories from the
-    // admin-editable global template (idempotent — a repeat login while
-    // still brand-new just no-ops; a retailer who deleted a default keeps
-    // it deleted once shop_name is set).
+    // On signup, seed this retailer's Style/Occasion/Fabric taxonomy from the
+    // admin-editable template (idempotent). Categories are NOT seeded: a new
+    // store starts empty and the retailer adds their own (owner, 2026-12-05).
     if (retailer.shop_name === '') {
-      await seedDefaultCategories(retailer.id);
       await seedDefaultAttributes(retailer.id);
     }
 

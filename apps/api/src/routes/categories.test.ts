@@ -77,10 +77,6 @@ vi.mock('@kanchuki/ai', () => ({
   deleteObject: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock('../lib/default-categories.js', () => ({
-  seedDefaultCategories: vi.fn().mockResolvedValue(undefined),
-}));
-
 describe('GET /v1/categories — image fallback', () => {
   beforeEach(() => {
     vi.clearAllMocks();

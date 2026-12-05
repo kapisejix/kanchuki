@@ -41,7 +41,12 @@ import { WEB_URL } from '../src/lib/web-url';
 type Step = 1 | 2 | 3 | 4 | 5;
 const TOTAL_STEPS = 5;
 
-const SPECIALIZATIONS = ['Women', 'Men', 'Kids'];
+// Who the store sells for. Saved as Retailer.segments (ProductSegment enum).
+const SPECIALIZATIONS = [
+  { label: 'Women', value: 'LADIES' },
+  { label: 'Men', value: 'MEN' },
+  { label: 'Kids', value: 'KIDS' },
+] as const;
 
 function slugify(text: string): string {
   return text
@@ -162,7 +167,7 @@ export default function OnboardingScreen() {
   // ── Form state ──
   const [shopName, setShopName] = useState('');
   const [ownerName, setOwnerName] = useState('');
-  const [selectedSpecs, setSelectedSpecs] = useState<string[]>(['Women']);
+  const [selectedSpecs, setSelectedSpecs] = useState<string[]>([]);
   const [shopAddress, setShopAddress] = useState('');
   const [city, setCity] = useState('');
   const [district, setDistrict] = useState('');
@@ -194,12 +199,12 @@ export default function OnboardingScreen() {
 
   // ── Validation ──
   const canProceed = useCallback((): boolean => {
-    if (step === 1) return shopName.trim().length >= 2 && consentGiven;
+    if (step === 1) return shopName.trim().length >= 2 && consentGiven && selectedSpecs.length > 0;
     if (step === 2) return shopAddress.trim().length >= 2 || city.trim().length >= 2;
     if (step === 3) return true; // GST is optional
     if (step === 4) return selectedPlan !== null; // must pick a plan
     return true;
-  }, [step, shopName, shopAddress, city, selectedPlan, consentGiven]);
+  }, [step, shopName, shopAddress, city, selectedPlan, consentGiven, selectedSpecs.length]);
 
   const goToStep = useCallback((s: Step) => {
     setStep(s);
@@ -228,6 +233,7 @@ export default function OnboardingScreen() {
           shop_name: shopName.trim(),
           owner_name: ownerName.trim() || undefined,
           referral_code: referralCode.trim() || undefined,
+          segments: selectedSpecs,
         });
         // Saved (the server validated it): the captured code has done its job.
         void clearCapturedReferralCode().catch(() => {});
@@ -460,45 +466,43 @@ export default function OnboardingScreen() {
               </View>
             </View>
 
-            {/* Field 3: Primary Clothing Category — hidden from onboarding for now */}
-            {false && (
-              <View className="mt-3">
-                <Text className="text-[11px] text-heliotrope-600 font-semibold mb-2">
-                  Primary Specialization
-                </Text>
-                <View className="flex-row flex-wrap gap-2">
-                  {SPECIALIZATIONS.map((spec) => {
-                    const isSelected = selectedSpecs.includes(spec);
-                    return (
-                      <AnimatedPressable
-                        key={spec}
-                        onPress={() => toggleSpec(spec)}
-                        accessibilityLabel={spec}
-                        accessibilityState={{ selected: isSelected }}
+            {/* Field 3: who the store sells for — pick one or more */}
+            <View className="mt-3">
+              <Text className="text-[11px] text-heliotrope-600 font-semibold mb-2">
+                Who do you sell for? (pick one or more)
+              </Text>
+              <View className="flex-row flex-wrap gap-2">
+                {SPECIALIZATIONS.map(({ label, value }) => {
+                  const isSelected = selectedSpecs.includes(value);
+                  return (
+                    <AnimatedPressable
+                      key={value}
+                      onPress={() => toggleSpec(value)}
+                      accessibilityLabel={label}
+                      accessibilityState={{ selected: isSelected }}
+                      style={{
+                        paddingHorizontal: 14,
+                        paddingVertical: 8,
+                        borderRadius: 16,
+                        borderWidth: 1.5,
+                        backgroundColor: isSelected ? '#231F48' : 'transparent',
+                        borderColor: isSelected ? '#231F48' : '#928EB2',
+                      }}
+                    >
+                      <Text
                         style={{
-                          paddingHorizontal: 14,
-                          paddingVertical: 8,
-                          borderRadius: 16,
-                          borderWidth: 1.5,
-                          backgroundColor: isSelected ? '#231F48' : 'transparent',
-                          borderColor: isSelected ? '#231F48' : '#928EB2',
+                          fontSize: 12,
+                          fontWeight: '700',
+                          color: isSelected ? '#FFFFFF' : '#231F48',
                         }}
                       >
-                        <Text
-                          style={{
-                            fontSize: 12,
-                            fontWeight: '700',
-                            color: isSelected ? '#FFFFFF' : '#231F48',
-                          }}
-                        >
-                          {spec}
-                        </Text>
-                      </AnimatedPressable>
-                    );
-                  })}
-                </View>
+                        {label}
+                      </Text>
+                    </AnimatedPressable>
+                  );
+                })}
               </View>
-            )}
+            </View>
 
             {/* Field 4: Storefront Subdomain URL */}
             <View className="mt-3">

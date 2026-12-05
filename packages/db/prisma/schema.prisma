@@ -324,6 +324,8 @@ model Retailer {
    // WhatsApp Native Catalog Sync (Phase II) — sync product catalog to
    // WhatsApp Business native catalog (in-app product list under business profile).
    whatsapp_catalog_id    String? // Meta catalog ID (from WABA)
+   // Who the store sells for, picked at onboarding (multi-select, migration 174).
+   segments               ProductSegment[] @default([])
    // Dashboard checklist items the owner hid (migration 143). Hides only; status is derived.
    setup_dismissed        String[] @default([])
    sync_enabled           Boolean  @default(false)
