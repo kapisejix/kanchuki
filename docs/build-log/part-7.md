@@ -1363,3 +1363,16 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Migrations | None. |
 | Local runs | mobile tsc clean, Biome clean, mobile vitest 68 files / 739 tests. |
 | Not done | Device test; needs an app build to ship. |
+
+---
+
+## 2026-12-05 - SDK 58 follow-up: cold-start invite link, Settings → Product Categories
+
+**Branch:** `fix/mobile-sdk58-join-category` (off `main` bf1f5a2e). Found by `/code-review high` of #379 before the post-merge Android build. Mobile only. No migration, no API change. No RC row: these are follow-ups to the SDK 58 device fixes (`4085f2e5`, `83a342a9`), not new root causes.
+
+| Piece | Detail |
+|---|---|
+| `app/join.tsx` | The SDK 58 tokenless-`/join` fix redirected to `/auth/phone` on the **first** render. On a deep-link cold start (`kanchuki://join?token=…`) the token param can land a beat late, so a real invite bounced to login and the staff member could sign up as a new retailer. Now a 600 ms timer redirects only if no token arrives; a token cancels it, and the spinner shows meanwhile. |
+| `app/settings/index.tsx` | Product Categories row pushed bare `/category`, which expo-router 58 resolves to the root `app/category/` folder (no index) → dead tap. Same bug `83a342a9` fixed on the home tile. Now `/(tabs)/category`. No other bare `/category` links left. |
+| Tests | `__tests__/auth/join-screen.test.tsx`: tokenless test now checks no redirect on first render and a redirect after the window; a new test checks a late token cancels it. Mobile vitest 72 files / 761 tests, `tsc --noEmit` clean, biome clean on touched files. |
+| Not verified | Needs device check on the next Android build: cold-start invite link, and Settings → Product Categories. |

@@ -144,15 +144,64 @@ describe('app/join.tsx (staff-invite-tokens §6.1)', () => {
     expect(texts.join(' ')).toContain('Log in with phone');
   });
 
-  it('redirects a tokenless /join to login instead of spinning forever', async () => {
+  it('redirects a tokenless /join to login after a grace window, not on first render', async () => {
     // expo-router 58 falls back to /join on a logged-out cold start (no token).
     const { useLocalSearchParams } = await import('expo-router');
-    vi.mocked(useLocalSearchParams).mockReturnValueOnce({});
+    vi.mocked(useLocalSearchParams).mockReturnValue({});
+    vi.useFakeTimers();
+    try {
+      await renderJoin();
+      // First render: the token may still be on its way — no bounce yet.
+      expect(router.replace).not.toHaveBeenCalled();
+      await act(async () => {
+        vi.advanceTimersByTime(600);
+      });
+      expect(router.replace).toHaveBeenCalledWith('/auth/phone');
+      expect(mockGet).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      vi.mocked(useLocalSearchParams).mockReturnValue({
+        token: 'invite_token_abcdefghijklmnopqrstuvwxyz',
+      });
+    }
+  });
 
-    const tree = await renderJoin();
-    const texts = allTexts(tree).map((t) => t.props.children);
-    expect(texts).toContain('redirect:/auth/phone');
-    expect(mockGet).not.toHaveBeenCalled();
+  it('a token landing late on a cold start cancels the login redirect', async () => {
+    const { useLocalSearchParams } = await import('expo-router');
+    mockGet.mockResolvedValue({
+      data: {
+        shop_name: 'Ramesh Textiles',
+        member_name: 'Ramesh',
+        role: 'salesperson',
+        phone_masked: '•••••• 3210',
+        status: 'pending',
+      },
+    });
+    vi.mocked(useLocalSearchParams).mockReturnValue({});
+    vi.useFakeTimers();
+    try {
+      const tree = await renderJoin();
+      // Token param populates a beat after the first render.
+      vi.mocked(useLocalSearchParams).mockReturnValue({
+        token: 'invite_token_abcdefghijklmnopqrstuvwxyz',
+      });
+      const JoinScreen = (await import('../../app/join')).default;
+      await act(async () => {
+        tree.update(React.createElement(JoinScreen));
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(router.replace).not.toHaveBeenCalled();
+      expect(mockGet).toHaveBeenCalledWith('invite_token_abcdefghijklmnopqrstuvwxyz');
+      expect(
+        allTexts(tree)
+          .map((t) => t.props.children)
+          .join(' '),
+      ).toContain('Ramesh Textiles');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('renders the dead-end for expired/revoked/404 invites', async () => {
