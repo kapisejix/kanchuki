@@ -1388,6 +1388,8 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Tests | `retailers-profile.test.ts` +3 (save/de-dup, untouched when absent, reject unknown); `categories.test.ts` seed mock removed; mobile `smoke/rc-screens.test.tsx` onboarding: Next disabled until a pick, step 1 sends `segments`. |
 | Not done | Device test; mobile needs an app build; migration 174 must be applied before/with the API deploy. |
 
+**Status 2026-12-05 (later):** #413 + #414 merged (`d9b42a5a`) and deployed; migration 174 applied on prod and recorded resolved by owner. Device check on the next Android build still pending.
+
 ## 2026-12-05 — Mobile React Compiler lint: 39 hits fixed, rules back to `error`
 
 **Branch:** `fix/mobile-react-compiler-lint` (off `main` d9b42a5a). Mobile only. No migration, no API change, no RC row (lint debt from eslint-config-expo 58, not a root-caused bug).

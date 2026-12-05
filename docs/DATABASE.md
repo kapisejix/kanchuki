@@ -157,7 +157,8 @@ model Retailer {
   city            String
   state           String?
   gstin           String?           // optional at signup, required for billing
-  categories      String[]          // ["suits", "sarees", "kurtis"]
+  categories      String[]          // legacy free-text tags ["suits", "sarees"]; storefront + agent signup only, NOT ProductCategory
+  segments        ProductSegment[]  // who the store sells for: LADIES / MEN / KIDS, onboarding multi-select (migration 174)
   pincode         String?           // used to auto-derive territory_id at signup
 
   // Internal team attribution (Section 10, PRO-REQUIREMENTS.md)
@@ -1410,3 +1411,9 @@ Spec `docs/tasks/pending/customer-profile-research.md` §9 (owner decisions D4, 
   - `customer_accounts.profile_source` TEXT nullable, CHECK `IN ('photo','confirmed','manual')`, no default, no backfill (NULL = saved before 171 = photo). Cleared with the rest of the profile (Clear my data, job compensation, account erasure sweep) and included in the data export (RC-172). No grant change.
   - `style_analysis_failures_daily` (`day` DATE, `mode` selfie|garment, `reason` `^[a-z_]{1,40}$`, `count` >= 0, `updated_at`; PK `(day, mode, reason)`). **No customer id** (same rule as 134). RLS: policy `backend_roles_full_access` for `kanchuki_app`/`kanchuki_purge` first, then ENABLE (RC-030); block skips with a WARNING if the roles are missing. Global table: nothing for `hardDeleteRetailer()` (RC-050), no DELETE (RC-049).
   - `customer_resource_limits`: `STYLE_ANALYSIS` set to 5 (prod read 2026-11-27 was 10/MONTH, an admin edit); new row `crl_style_similar` `STYLE_SIMILAR` 10/MONTH (`ON CONFLICT DO NOTHING`). Both admin-editable afterwards.
+
+## Store segments + category seeding retired — `retailers.segments` (migration 174, applied in prod 2026-12-05 by owner, recorded resolved)
+
+- `retailers.segments "ProductSegment"[] NOT NULL DEFAULT ARRAY[]` — additive, reuses the existing `ProductSegment` enum (LADIES / MEN / KIDS). Set at onboarding step 1 ("Who do you sell for?", at least one) via PUT `/me`. Existing retailers: empty array.
+- Default category seeding retired (owner, 2026-12-05, PR #414): new stores get **no** `product_categories` rows. `default_product_categories` (migration 045, `DefaultProductCategory`) and `/admin/default-categories` are **kept, unused**, so seeding can return. Attribute seeding (Style / Occasion / Fabric) unchanged.
+- `retailers.categories String[]` is a separate legacy free-text field (storefront payload, agent signup), not the category list.
