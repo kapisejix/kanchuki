@@ -106,7 +106,11 @@ function ProfileEditModal({
   const [bannerR2Key, setBannerR2Key] = useState<string | null>(null);
   const [uploadingBanner, setUploadingBanner] = useState(false);
 
-  useEffect(() => {
+  // Prefill from the loaded retailer. Adjusted during render, not in an effect
+  // (React "adjusting state on prop change"); reruns when the retailer changes.
+  const [syncedFrom, setSyncedFrom] = useState<typeof retailer>();
+  if (retailer !== syncedFrom) {
+    setSyncedFrom(retailer);
     if (retailer) {
       setShopName(retailer.shop_name ?? '');
       setOwnerName(retailer.owner_name ?? '');
@@ -121,7 +125,7 @@ function ProfileEditModal({
       setBannerUrl(retailer.banner_url ?? null);
       setBannerR2Key(retailer.banner_r2_key ?? null);
     }
-  }, [retailer]);
+  }
 
   // RC-228: Retailer.city is NOT NULL, so a blank city can't be saved (it used to be dropped silently).
   const canSave = shopName.trim().length > 0 && city.trim().length > 0;
@@ -531,12 +535,16 @@ function WhatsAppModal({
   const [sendingOtp, setSendingOtp] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: visible is the reset trigger (reopening the modal clears the OTP step)
-  useEffect(() => {
+  // Reopening the modal (or a new current number) clears the OTP step.
+  // Adjusted during render, not in an effect.
+  const resetKey = `${visible}|${current}`;
+  const [resetFor, setResetFor] = useState(resetKey);
+  if (resetKey !== resetFor) {
+    setResetFor(resetKey);
     setNumber(current);
     setOtp('');
     setOtpSent(false);
-  }, [current, visible]);
+  }
 
   const handleSendOtp = async () => {
     const digits = number.replace(/\D/g, '');
@@ -885,9 +893,14 @@ function WhatsAppApiModal({
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
 
+  // Show the spinner again on every open (set during render, not in the effect).
+  const [loadingFor, setLoadingFor] = useState(visible);
+  if (visible !== loadingFor) {
+    setLoadingFor(visible);
+    if (visible) setLoading(true);
+  }
   useEffect(() => {
     if (!visible) return;
-    setLoading(true);
     retailerApi
       .getWhatsAppApiConfig()
       .then((res) => {

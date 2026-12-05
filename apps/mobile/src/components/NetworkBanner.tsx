@@ -1,6 +1,6 @@
 import { onlineManager } from '@tanstack/react-query';
 import { WifiOff } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, Platform, Text, View } from 'react-native';
 import { useReduceMotion } from '../hooks/useReduceMotion';
 
@@ -14,7 +14,7 @@ import { useReduceMotion } from '../hooks/useReduceMotion';
 export function NetworkBanner() {
   const reduceMotion = useReduceMotion();
   const [isOnline, setIsOnline] = useState(true);
-  const slideAnim = useRef(new Animated.Value(0)).current;
+  const [slideAnim] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     // onlineManager fires on every online/offline transition detected

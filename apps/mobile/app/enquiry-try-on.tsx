@@ -82,7 +82,9 @@ export default function EnquiryTryOnScreen() {
   const runningRef = useRef(false); // sync double-tap guard (RC-015)
   const itemsRef = useRef<SessionItem[]>([]);
   const stepRef = useRef<Step>('preflight');
-  stepRef.current = step;
+  useEffect(() => {
+    stepRef.current = step;
+  }, [step]);
 
   // Screen stays on while a session runs or results show; always released on
   // step change / unmount. Failures are swallowed inside setSessionKeepAwake.
@@ -112,6 +114,8 @@ export default function EnquiryTryOnScreen() {
   }, [products]);
 
   useEffect(() => {
+    // loadQuota sets state only after its await; the compiler can't see that.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadQuota();
   }, [loadQuota]);
 

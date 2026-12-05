@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { ChevronLeft, ExternalLink } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Alert, Linking, ScrollView, Text, TextInput, View } from 'react-native';
 import { AnimatedPressable } from '../../../src/components/AnimatedPressable';
 import { GradientButton } from '../../../src/components/GradientButton';
@@ -33,12 +33,17 @@ export default function WhatsAppCloudConfigScreen() {
   const planBlocked = !isLoading && data?.data === null;
 
   // Prefill once the saved config lands (the token is never returned by the API).
-  useEffect(() => {
-    if (!cfg) return;
-    setPhoneNumberId(cfg.whatsapp_api_phone_number_id ?? '');
-    setTemplateName(cfg.whatsapp_api_template_name ?? '');
-    setTemplateLang(cfg.whatsapp_api_template_lang ?? 'en_US');
-  }, [cfg]);
+  // Prefill from the loaded record. Adjusted during render, not in an effect
+  // (React "adjusting state on prop change"); reruns when the record changes.
+  const [syncedFrom, setSyncedFrom] = useState<typeof cfg>();
+  if (cfg !== syncedFrom) {
+    setSyncedFrom(cfg);
+    if (cfg) {
+      setPhoneNumberId(cfg.whatsapp_api_phone_number_id ?? '');
+      setTemplateName(cfg.whatsapp_api_template_name ?? '');
+      setTemplateLang(cfg.whatsapp_api_template_lang ?? 'en_US');
+    }
+  }
 
   // A saved token can be kept by leaving the field blank; a first save needs one.
   const canSave =

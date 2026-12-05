@@ -95,43 +95,76 @@ export default function CatalogImportScreen() {
   });
   const fabricOptions = fabricsData?.data ?? [];
 
-  // ── Pick photo from gallery ───────────────────────────────────
+  // ── Run AI detection ──────────────────────────────────────────
 
-  const handlePickPhoto = useCallback(async () => {
+  const runDetection = useCallback(async (url: string) => {
+    setStep('detecting');
+    setError(null);
+
     try {
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        quality: 0.85,
-        allowsMultipleSelection: true,
-        selectionLimit: 20,
-      });
+      const result = await catalogImportApi.detectItems(url);
 
-      if (result.canceled || result.assets.length === 0) return;
+      setItems(
+        result.data.items.map((item) => ({
+          original: item,
+          approved: true,
+          audience: audienceFromTags(item.tags),
+          edits: {
+            product_name: item.tags.product_name ?? '',
+            subtype: item.tags.subtype ?? '',
+            short_description: item.tags.short_description ?? '',
+            category: item.tags.category ?? '',
+            primary_color: item.tags.primary_color ?? '',
+            fabric_estimate: item.tags.fabric_estimate ?? '',
+            pattern: item.tags.pattern ?? '',
+            search_tags: (item.tags.search_tags ?? []).join(', '),
+            styles: item.tags.style ?? [],
+            fabrics: item.tags.fabrics ?? [],
+            sizes: [],
+            price: '',
+          },
+        })),
+      );
 
-      const [onlyAsset] = result.assets;
-      if (result.assets.length === 1 && onlyAsset) {
-        const uri = onlyAsset.uri;
-        const compressed = await ImageManipulator.manipulateAsync(
-          uri,
-          [{ resize: { width: 1400 } }],
-          { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG },
-        );
-        setSourceUrl(compressed.uri);
-        setSourceType('image');
-        await uploadSource(compressed.uri, 'image/jpeg');
-        return;
-      }
-
-      // Multiple pages picked at once (e.g. screenshots of a wholesaler PDF
-      // catalog) — detect on each, merge into one review/select queue below.
-      await uploadAndDetectMultiple(result.assets.map((a) => a.uri));
+      setStep('reviewing');
     } catch (err) {
-      showError(err, 'Could not pick those photos.', 'Photo Error');
+      logError(err);
+      setError(apiMessage(err, 'Detection failed. Try again.'));
+      setStep('source');
     }
-    // uploadAndDetectMultiple / uploadSource are stable useCallbacks defined below
-    // (forward reference) — intentionally omitted to avoid a TDZ + re-register loop.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // ── Upload source to R2 ───────────────────────────────────────
+
+  const uploadSource = useCallback(
+    async (uri: string, contentType: string) => {
+      setStep('uploading');
+
+      try {
+        const prep = await prepareImageForUpload(uri, contentType);
+        const ext = contentType === 'application/pdf' ? '.pdf' : '.jpg';
+        const filename = `catalog-source${ext}`;
+
+        const uploadResult = await catalogImportApi.getUploadUrl(filename, contentType, prep.size);
+        const info = uploadResult.data;
+
+        await uploadImageToR2(prep.uri, info.upload_url, contentType, undefined, undefined, {
+          compress: false,
+        });
+
+        setSourceUrl(info.public_url);
+        setSourceR2Key(info.r2_key);
+
+        // Now run detection
+        await runDetection(info.public_url);
+      } catch (err) {
+        logError(err);
+        setError(apiMessage(err, 'Upload failed. Try again.'));
+        setStep('source');
+      }
+    },
+    [runDetection],
+  );
 
   // ── Upload + detect multiple source photos, merge into one queue ─
 
@@ -207,76 +240,40 @@ export default function CatalogImportScreen() {
     }
   }, []);
 
-  // ── Upload source to R2 ───────────────────────────────────────
+  // ── Pick photo from gallery ───────────────────────────────────
 
-  const uploadSource = useCallback(async (uri: string, contentType: string) => {
-    setStep('uploading');
-
+  const handlePickPhoto = useCallback(async () => {
     try {
-      const prep = await prepareImageForUpload(uri, contentType);
-      const ext = contentType === 'application/pdf' ? '.pdf' : '.jpg';
-      const filename = `catalog-source${ext}`;
-
-      const uploadResult = await catalogImportApi.getUploadUrl(filename, contentType, prep.size);
-      const info = uploadResult.data;
-
-      await uploadImageToR2(prep.uri, info.upload_url, contentType, undefined, undefined, {
-        compress: false,
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.85,
+        allowsMultipleSelection: true,
+        selectionLimit: 20,
       });
 
-      setSourceUrl(info.public_url);
-      setSourceR2Key(info.r2_key);
+      if (result.canceled || result.assets.length === 0) return;
 
-      // Now run detection
-      await runDetection(info.public_url);
+      const [onlyAsset] = result.assets;
+      if (result.assets.length === 1 && onlyAsset) {
+        const uri = onlyAsset.uri;
+        const compressed = await ImageManipulator.manipulateAsync(
+          uri,
+          [{ resize: { width: 1400 } }],
+          { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG },
+        );
+        setSourceUrl(compressed.uri);
+        setSourceType('image');
+        await uploadSource(compressed.uri, 'image/jpeg');
+        return;
+      }
+
+      // Multiple pages picked at once (e.g. screenshots of a wholesaler PDF
+      // catalog) — detect on each, merge into one review/select queue below.
+      await uploadAndDetectMultiple(result.assets.map((a) => a.uri));
     } catch (err) {
-      logError(err);
-      setError(apiMessage(err, 'Upload failed. Try again.'));
-      setStep('source');
+      showError(err, 'Could not pick those photos.', 'Photo Error');
     }
-    // runDetection is a stable useCallback defined below (forward reference) —
-    // intentionally omitted to avoid a TDZ + re-register loop.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // ── Run AI detection ──────────────────────────────────────────
-
-  const runDetection = useCallback(async (url: string) => {
-    setStep('detecting');
-    setError(null);
-
-    try {
-      const result = await catalogImportApi.detectItems(url);
-
-      setItems(
-        result.data.items.map((item) => ({
-          original: item,
-          approved: true,
-          audience: audienceFromTags(item.tags),
-          edits: {
-            product_name: item.tags.product_name ?? '',
-            subtype: item.tags.subtype ?? '',
-            short_description: item.tags.short_description ?? '',
-            category: item.tags.category ?? '',
-            primary_color: item.tags.primary_color ?? '',
-            fabric_estimate: item.tags.fabric_estimate ?? '',
-            pattern: item.tags.pattern ?? '',
-            search_tags: (item.tags.search_tags ?? []).join(', '),
-            styles: item.tags.style ?? [],
-            fabrics: item.tags.fabrics ?? [],
-            sizes: [],
-            price: '',
-          },
-        })),
-      );
-
-      setStep('reviewing');
-    } catch (err) {
-      logError(err);
-      setError(apiMessage(err, 'Detection failed. Try again.'));
-      setStep('source');
-    }
-  }, []);
+  }, [uploadSource, uploadAndDetectMultiple]);
 
   // If source URL passed via params (from catalog screen), run detection once.
   // detectionStartedRef (not state) guards this — a state-only guard can still

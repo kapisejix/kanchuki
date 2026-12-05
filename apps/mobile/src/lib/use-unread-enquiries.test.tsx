@@ -20,8 +20,11 @@ vi.mock('expo-router', () => ({
 }));
 
 let seen = -1;
+const capture = (v: number) => {
+  seen = v;
+};
 function Probe() {
-  seen = useUnreadEnquiries();
+  capture(useUnreadEnquiries());
   return null;
 }
 
