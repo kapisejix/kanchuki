@@ -380,3 +380,27 @@ describe('PUT /me — shop pin (latitude / longitude)', () => {
     expect(mockRetailerUpdate).not.toHaveBeenCalled();
   });
 });
+
+describe('PUT /me — store segments (onboarding Women / Men / Kids)', () => {
+  const written = () => mockRetailerUpdate.mock.calls[0]?.[0].data as Record<string, unknown>;
+
+  it('saves any combination, de-duplicated', async () => {
+    const app = await buildApp();
+    const res = await put(app, { segments: ['MEN', 'KIDS', 'MEN'] });
+    expect(res.statusCode).toBe(200);
+    expect(written()).toMatchObject({ segments: ['MEN', 'KIDS'] });
+  });
+
+  it('leaves segments alone when not sent', async () => {
+    const app = await buildApp();
+    await put(app, { city: 'Mohali' });
+    expect(written()).not.toHaveProperty('segments');
+  });
+
+  it('rejects an unknown segment and writes nothing', async () => {
+    const app = await buildApp();
+    const res = await put(app, { segments: ['MALE'] });
+    expect(res.statusCode).toBe(422);
+    expect(mockRetailerUpdate).not.toHaveBeenCalled();
+  });
+});

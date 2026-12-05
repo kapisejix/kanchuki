@@ -31,7 +31,7 @@ import { SetupChecklist } from '../../src/components/SetupChecklist';
 import { HomeScreenSkeleton } from '../../src/components/Skeleton';
 import { UsageRows } from '../../src/components/UsageCard';
 import { SchedulerBanner } from '../../src/components/social/SchedulerBanner';
-import { categoryApi, retailerApi } from '../../src/lib/api';
+import { retailerApi } from '../../src/lib/api';
 import { useAuth } from '../../src/lib/auth-context';
 import { META_SOCIAL_ENABLED } from '../../src/lib/meta-social';
 import { useScreenInsets } from '../../src/lib/safe-area';
@@ -90,14 +90,8 @@ export default function HomeScreen() {
     queryFn: () => retailerApi.getStats(),
   });
 
-  const { data: categoriesData } = useQuery({
-    queryKey: ['categories', 'list'],
-    queryFn: () => categoryApi.list(),
-  });
-
   const me = (meData as { data: RetailerMe } | undefined)?.data;
   const stats = (statsData as { data: Stats } | undefined)?.data;
-  const categories = categoriesData?.data ?? [];
   const isLoading = meLoading || statsLoading;
 
   // Home is the root tab (nothing to pop back to) — Android's hardware back
@@ -322,7 +316,7 @@ export default function HomeScreen() {
             )}
             <QuickAction
               icon={<FolderKanban size={18} color="#5A3962" />}
-              label={`${categories.length} ${categories.length === 1 ? 'Category' : 'Categories'}`}
+              label="Categories"
               sublabel="Manage categories"
               // Explicit group: bare '/category' also matches the root app/category/
               // folder (no index) and expo-router 58 resolves it there → dead tap.

@@ -1,48 +1,13 @@
 import { prisma } from '@kanchuki/db';
 import { findBestMatch } from './name-match.js';
 
-/**
- * F-024: copy the admin-editable DefaultProductCategory template into one
- * retailer's own ProductCategory rows. Called at onboarding (auth.ts
- * self-serve signup, team.ts agent-created signup). Idempotent and
- * best-effort: existing retailer categories are never touched (a retailer
- * who deleted a default keeps it deleted), and a template-read failure
- * degrades to "retailer starts empty", the pre-F-024 behavior.
- */
-export async function seedDefaultCategories(retailerId: string): Promise<void> {
-  try {
-    const defaults = await prisma.defaultProductCategory.findMany({
-      where: { is_active: true },
-      orderBy: { sort_order: 'asc' },
-      select: { name: true, sort_order: true },
-    });
-    if (defaults.length === 0) return;
-
-    const existing = await prisma.productCategory.findMany({
-      where: { retailer_id: retailerId },
-      select: { name: true },
-    });
-    const existingNames = new Set(existing.map((e) => e.name.trim().toLowerCase()));
-
-    const toCreate = defaults.filter((d) => !existingNames.has(d.name.trim().toLowerCase()));
-    if (toCreate.length === 0) return;
-
-    await prisma.productCategory.createMany({
-      data: toCreate.map((d) => ({
-        retailer_id: retailerId,
-        name: d.name,
-        sort_order: d.sort_order,
-      })),
-      skipDuplicates: true,
-    });
-  } catch (err) {
-    console.error(`Failed to seed default categories for retailer ${retailerId}:`, err);
-  }
-}
+// Default categories are no longer seeded into new stores (owner, 2026-12-05):
+// a retailer adds their own. The admin DefaultProductCategory template and its
+// /admin/default-categories routes are kept, unused, so seeding can return.
 
 /**
  * F-024: match the AI's free-text category result against THIS retailer's
- * own current ProductCategory list (seeded defaults + any custom rows — one
+ * own current ProductCategory list (whatever rows the retailer created — one
  * mechanism, no default-vs-custom special-casing) and return the matched
  * category_id. The AI returns singular/loose names ("Kurti", "Saree") while
  * the seeded catalog groups are plural/merchandising names ("Kurtis",

@@ -1363,3 +1363,14 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Migrations | None. |
 | Local runs | mobile tsc clean, Biome clean, mobile vitest 68 files / 739 tests. |
 | Not done | Device test; needs an app build to ship. |
+## 2026-12-05 — New stores start with no categories; Women / Men / Kids at onboarding
+
+| Area | Change |
+|---|---|
+| Why | Owner request 2026-12-05: no pre-added categories for a new store (retailer adds their own); store setup offers Women / Men / Kids, any combination; dashboard tile reads "Categories", not "10 Categories". |
+| API | `seedDefaultCategories` deleted and its 3 callers removed: `auth.ts` signup, `team/team-retailers.ts` agent signup, and the GET `/categories` self-heal (it re-seeded every store with `onboarding_completed=false`). Attribute seeding (Style/Occasion/Fabric) kept. `DefaultProductCategory` table + `/admin/default-categories` kept, unused (owner). `resolveCategoryId` unchanged; empty list → product stays uncategorized. PUT `/me` accepts `segments` (LADIES/MEN/KIDS, max 3, de-duplicated). |
+| Schema | `Retailer.segments ProductSegment[] @default([])`, migration `174_retailer_segments` (additive, reuses existing enum). Written, not applied by Claude. |
+| Mobile | `onboarding.tsx` step 1: chips were hidden behind `{false && …}`; now shown as "Who do you sell for?", nothing pre-selected, at least one required, sent as `segments`. Dashboard tile label "Categories"; its unused category-list query removed. |
+| Existing data | Existing retailers' categories untouched (no DB writes). |
+| Tests | `retailers-profile.test.ts` +3 (save/de-dup, untouched when absent, reject unknown); `categories.test.ts` seed mock removed; mobile `smoke/rc-screens.test.tsx` onboarding: Next disabled until a pick, step 1 sends `segments`. |
+| Not done | Device test; mobile needs an app build; migration 174 must be applied before/with the API deploy. |

@@ -567,6 +567,8 @@ describe('onboarding steps 1-4 (T3.2-a #4)', () => {
   const toStep3 = async (tree: T) => {
     await typeInto(tree, SHOP, 'Radha Sarees');
     await press(tree, CONSENT);
+    await press(tree, 'Men');
+    await press(tree, 'Kids');
     await press(tree, NEXT[1]);
     await typeInto(tree, ADDRESS, '1 MG Road');
     await press(tree, NEXT[2]);
@@ -579,7 +581,7 @@ describe('onboarding steps 1-4 (T3.2-a #4)', () => {
     } as never);
   });
 
-  it('step 1 Next needs a 2+ char shop name AND consent', async () => {
+  it('step 1 Next needs a 2+ char shop name, consent AND a Women/Men/Kids pick', async () => {
     const tree = mount();
     expect(disabled(tree, NEXT[1])).toBe(true);
 
@@ -588,6 +590,9 @@ describe('onboarding steps 1-4 (T3.2-a #4)', () => {
     expect(disabled(tree, NEXT[1])).toBe(true); // consent but name too short
 
     await typeInto(tree, SHOP, 'Radha Sarees');
+    expect(disabled(tree, NEXT[1])).toBe(true); // nothing pre-selected (owner, 2026-12-05)
+
+    await press(tree, 'Women');
     expect(disabled(tree, NEXT[1])).toBe(false);
 
     await press(tree, CONSENT); // untick
@@ -612,6 +617,9 @@ describe('onboarding steps 1-4 (T3.2-a #4)', () => {
     const upd = vi.mocked(apiMock.retailerApi.update).mock.invocationCallOrder;
     const onOrder = vi.mocked(apiMock.retailerApi.updateOnboarding).mock.invocationCallOrder;
     expect(upd[0]).toBeLessThan(onOrder[0]);
+    expect(vi.mocked(apiMock.retailerApi.update).mock.calls[0]?.[0]).toMatchObject({
+      segments: ['MEN', 'KIDS'],
+    });
     expect(upd[1]).toBeLessThan(onOrder[1]);
     expect(text(tree)).toContain("You're all set");
   });
