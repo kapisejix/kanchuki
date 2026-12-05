@@ -6,7 +6,7 @@ vi.hoisted(() => {
   (globalThis as Record<string, unknown>).__DEV__ = true;
 });
 import { router } from 'expo-router';
-import CustomersScreen from '../../app/(tabs)/customers';
+import CustomersScreen from '../../app/customers';
 
 const queryStore = vi.hoisted(() => new Map<string, unknown>());
 const authState = vi.hoisted(() => ({ staffRole: null as string | null }));

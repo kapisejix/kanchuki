@@ -4,14 +4,14 @@ import { router } from 'expo-router';
 import { ChevronRight, MapPin, Plus, Search, Star, Users } from 'lucide-react-native';
 import { memo, useCallback, useState } from 'react';
 import { Alert, FlatList, Linking, Text, TextInput, View } from 'react-native';
-import { AnimatedPressable } from '../../src/components/AnimatedPressable';
-import { GradientButton } from '../../src/components/GradientButton';
-import { CustomerListSkeleton } from '../../src/components/Skeleton';
-import { customerApi, retailerApi } from '../../src/lib/api';
-import { useAuth } from '../../src/lib/auth-context';
-import { buildGoogleReviewAskMessage, canAskGoogleReview } from '../../src/lib/google-review-ask';
-import { useScreenInsets } from '../../src/lib/safe-area';
-import { buildWhatsAppInviteUrl } from '../../src/lib/staff-invite';
+import { AnimatedPressable } from '../src/components/AnimatedPressable';
+import { GradientButton } from '../src/components/GradientButton';
+import { CustomerListSkeleton } from '../src/components/Skeleton';
+import { customerApi, retailerApi } from '../src/lib/api';
+import { useAuth } from '../src/lib/auth-context';
+import { buildGoogleReviewAskMessage, canAskGoogleReview } from '../src/lib/google-review-ask';
+import { useScreenInsets } from '../src/lib/safe-area';
+import { buildWhatsAppInviteUrl } from '../src/lib/staff-invite';
 
 type Customer = {
   id: string;
