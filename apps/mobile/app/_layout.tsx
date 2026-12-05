@@ -182,6 +182,10 @@ function AppShell() {
           <Stack.Screen name="billing" />
           <Stack.Screen name="store-profile" />
           <Stack.Screen name="enquiries" />
+          {/* Were href:null tabs; expo-router 58 bounces a focused hidden tab
+              back to Home, so they live in this stack now (same guard). */}
+          <Stack.Screen name="category/index" />
+          <Stack.Screen name="customers" options={{ headerShown: true, title: 'Customers' }} />
           <Stack.Screen name="social/create" />
           <Stack.Screen name="social/schedule/index" />
           <Stack.Screen name="social/schedule/new" />

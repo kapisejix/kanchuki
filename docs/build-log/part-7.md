@@ -1363,6 +1363,19 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Migrations | None. |
 | Local runs | mobile tsc clean, Biome clean, mobile vitest 68 files / 739 tests. |
 | Not done | Device test; needs an app build to ship. |
+
+---
+
+## 2026-12-05 - SDK 58 follow-up: cold-start invite link, Categories + Customers screens
+
+**Branch:** `fix/mobile-sdk58-join-category` (off `main` bf1f5a2e). Found by `/code-review high` of #379 before the post-merge Android build. Mobile only. No migration, no API change. No RC row: these are follow-ups to the SDK 58 device fixes (`4085f2e5`, `83a342a9`), not new root causes.
+
+| Piece | Detail |
+|---|---|
+| `app/join.tsx` | The SDK 58 tokenless-`/join` fix redirected to `/auth/phone` on the **first** render. On a deep-link cold start (`kanchuki://join?token=…`) the token param can land a beat late, so a real invite bounced to login and the staff member could sign up as a new retailer. Now a 600 ms timer redirects only if no token arrives; a token cancels it, and the spinner shows meanwhile. |
+| Categories + Customers | Device test of APK c2a7ce3f: dashboard → Categories did nothing. Root cause: both were `href: null` hidden tabs in `app/(tabs)/`, and expo-router 58 redirects a focused hidden tab back to the initial tab (`useVisibleTabsWithRedirect`), so the screen opened and bounced to Home. The earlier `/(tabs)/category` link fix (`83a342a9`) could not work. Moved `(tabs)/category.tsx` → `app/category/index.tsx` and `(tabs)/customers.tsx` → `app/customers.tsx`, declared both in the authed root `Stack.Protected` (Customers keeps a header, it used the tab header), removed their `Tabs.Screen` entries. Dashboard + Settings push `/category`; Growth → `/customers` unchanged. `collections` is still a hidden tab but nothing links to it. |
+| Tests | `__tests__/auth/join-screen.test.tsx`: tokenless test now checks no redirect on first render and a redirect after the window; a new test checks a late token cancels it. New `__tests__/hidden-tab-routes.test.ts` pins the route placement; 3 tests updated for the customers path. Mobile vitest 73 files / 764 tests (`online-manager` timed out once under full-suite load, 7/7 alone), `tsc --noEmit` clean, biome clean on touched files. |
+| Not verified | Needs device check on the next Android build: cold-start invite link, dashboard + Settings → Categories, Growth → Customers. |
 ## 2026-12-05 — New stores start with no categories; Women / Men / Kids at onboarding
 
 | Area | Change |

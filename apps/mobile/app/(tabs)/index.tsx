@@ -318,9 +318,9 @@ export default function HomeScreen() {
               icon={<FolderKanban size={18} color="#5A3962" />}
               label="Categories"
               sublabel="Manage categories"
-              // Explicit group: bare '/category' also matches the root app/category/
-              // folder (no index) and expo-router 58 resolves it there → dead tap.
-              onPress={() => router.push('/(tabs)/category')}
+              // Root stack screen (app/category/index.tsx), not a hidden tab:
+              // expo-router 58 bounces a focused href:null tab back to Home.
+              onPress={() => router.push('/category')}
             />
           </View>
           <View className="flex-row gap-3">

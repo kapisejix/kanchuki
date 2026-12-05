@@ -42,7 +42,7 @@ const EXCLUDED: Record<string, string> = {};
  */
 const NO_WRAPPER: Record<string, string> = {
   'app/(tabs)/catalog.tsx': 'Search field in the header; nothing is laid out below it to hide.',
-  'app/(tabs)/customers.tsx': 'Search field in the header; nothing is laid out below it to hide.',
+  'app/customers.tsx': 'Search field in the header; nothing is laid out below it to hide.',
   'app/ai-search.tsx': 'Single query field at the top, results scroll below it.',
 };
 
