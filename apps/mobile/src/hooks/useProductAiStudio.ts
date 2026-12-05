@@ -77,10 +77,17 @@ export function useProductAiStudio({
   const prevVideoCountRef = useRef(productVideos.length);
 
   // Video progress animation
+  // Start each run at 15% (adjusted during render when videoGenerating turns on).
+  const [progressFor, setProgressFor] = useState(false);
+  if (videoGenerating !== progressFor) {
+    setProgressFor(videoGenerating);
+    if (videoGenerating) {
+      setVideoProgress(15);
+      setVideoEtaMs(3500);
+    }
+  }
   useEffect(() => {
     if (!videoGenerating) return;
-    setVideoProgress(15);
-    setVideoEtaMs(3500);
     const startTime = Date.now();
     const interval = setInterval(() => {
       const elapsed = Date.now() - startTime;

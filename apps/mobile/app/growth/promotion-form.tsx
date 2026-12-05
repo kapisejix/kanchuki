@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronLeft } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Alert, ScrollView, Text, TextInput, View } from 'react-native';
 import { AnimatedPressable } from '../../src/components/AnimatedPressable';
 import { GradientButton } from '../../src/components/GradientButton';
@@ -74,21 +74,26 @@ export default function PromotionFormScreen() {
   });
   const existing = existingData;
 
-  useEffect(() => {
-    if (!existing) return;
-    setCode(existing.code);
-    setDiscountType(existing.discount_type);
-    // RC-200: FIXED discount_value is paise on the wire; the field is rupees.
-    setDiscountValue(
-      String(
-        existing.discount_type === 'FIXED'
-          ? Math.round(existing.discount_value / 100)
-          : existing.discount_value,
-      ),
-    );
-    setMinOrder(existing.min_order_paise ? String(existing.min_order_paise / 100) : '');
-    setIsActive(existing.is_active);
-  }, [existing]);
+  // Prefill from the loaded record. Adjusted during render, not in an effect
+  // (React "adjusting state on prop change"); reruns when the record changes.
+  const [syncedFrom, setSyncedFrom] = useState<typeof existing>();
+  if (existing !== syncedFrom) {
+    setSyncedFrom(existing);
+    if (existing) {
+      setCode(existing.code);
+      setDiscountType(existing.discount_type);
+      // RC-200: FIXED discount_value is paise on the wire; the field is rupees.
+      setDiscountValue(
+        String(
+          existing.discount_type === 'FIXED'
+            ? Math.round(existing.discount_value / 100)
+            : existing.discount_value,
+        ),
+      );
+      setMinOrder(existing.min_order_paise ? String(existing.min_order_paise / 100) : '');
+      setIsActive(existing.is_active);
+    }
+  }
 
   const handleSave = async () => {
     if (!code.trim()) {

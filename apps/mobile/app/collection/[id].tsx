@@ -15,7 +15,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -70,6 +70,12 @@ type CollectionDetail = {
 
 // ── Edit Collection Modal ──────────────────────────────────────────
 
+/** Edit-form value: whole days until expiry (min 1), or the 30-day default. */
+function expiryDaysLeft(dateStr: string | null): string {
+  if (!dateStr) return '30';
+  return String(Math.max(1, Math.ceil((new Date(dateStr).getTime() - Date.now()) / 86_400_000)));
+}
+
 function EditModal({
   visible,
   collection,
@@ -85,20 +91,17 @@ function EditModal({
   const [expiryDays, setExpiryDays] = useState('30');
   const [saving, setSaving] = useState(false);
 
-  // Sync form fields when modal opens with a different collection
-  useEffect(() => {
-    if (visible && collection) {
-      setTitle(collection.title);
-      if (collection.expires_at) {
-        const remaining = Math.ceil(
-          (new Date(collection.expires_at).getTime() - Date.now()) / 86_400_000,
-        );
-        setExpiryDays(String(Math.max(1, remaining)));
-      } else {
-        setExpiryDays('30');
-      }
+  // Sync form fields when the modal opens (or opens with a different collection).
+  // Adjusted during render, not in an effect (React "adjusting state on prop change").
+  const openedFor = visible ? collection : null;
+  const [syncedFor, setSyncedFor] = useState<typeof openedFor>(null);
+  if (openedFor !== syncedFor) {
+    setSyncedFor(openedFor);
+    if (openedFor) {
+      setTitle(openedFor.title);
+      setExpiryDays(expiryDaysLeft(openedFor.expires_at));
     }
-  }, [visible, collection]);
+  }
 
   const handleSave = async () => {
     if (!collection || !title.trim()) return;
@@ -484,9 +487,11 @@ export default function CollectionDetailScreen() {
 
   // Arriving from "Create collection" (?share=1) → open the customer share
   // sheet straight away so the retailer can send it to saved customers.
-  useEffect(() => {
+  const [shareParam, setShareParam] = useState<string | undefined>();
+  if (share !== shareParam) {
+    setShareParam(share);
     if (share === '1') setShowShareModal(true);
-  }, [share]);
+  }
 
   const { data, isLoading } = useQuery({
     queryKey: ['collections', id],

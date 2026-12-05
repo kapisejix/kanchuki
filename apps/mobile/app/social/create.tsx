@@ -210,6 +210,7 @@ export default function CreateSocialPostScreen() {
   // content signature already suggested so the landing fill never re-triggers.
   const captionTouched = useRef(false);
   const lastAiFill = useRef('');
+  const [lastAiFillText, setLastAiFillText] = useState(''); // same value, for render
   const suggestedFor = useRef('');
   const captionRef = useRef('');
   useEffect(() => {
@@ -247,6 +248,7 @@ export default function CreateSocialPostScreen() {
       const tags = (d.hashtags ?? []).map((h) => (h.startsWith('#') ? h : `#${h}`));
       const text = d.caption + (tags.length > 0 ? `\n\n${tags.join(' ')}` : '');
       lastAiFill.current = text;
+      setLastAiFillText(text);
       captionTouched.current = false; // an AI fill is not a manual edit
       setCaption(text);
     } catch {
@@ -359,6 +361,8 @@ export default function CreateSocialPostScreen() {
       if (intent.designImage) {
         // Server-rendered admin design: the URL is its own id (a remake is a new post).
         appliedDeepLink.current = true;
+        // One-shot deep-link prefill, guarded by appliedDeepLink.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setDesignPost({ id: intent.designImage, name: null, url: intent.designImage });
         setPostType('IMAGE');
         return;
@@ -1237,7 +1241,7 @@ export default function CreateSocialPostScreen() {
                   <Text className="text-[11px] text-heliotrope-500">Writing with AI…</Text>
                 ) : (
                   <Text className="text-[11px] text-sand-400">
-                    {lastAiFill.current === caption && caption.length > 0
+                    {lastAiFillText === caption && caption.length > 0
                       ? 'AI suggestion — edit freely'
                       : caption.length === 0
                         ? 'Empty caption = auto-filled at publish'
@@ -1246,7 +1250,7 @@ export default function CreateSocialPostScreen() {
                 )}
                 <Text className="text-[11px] text-sand-400">{caption.length}/2200</Text>
               </View>
-              {lastAiFill.current === caption && caption.length > 0 && (
+              {lastAiFillText === caption && caption.length > 0 && (
                 <ReportAiContent feature="AI caption" />
               )}
             </View>

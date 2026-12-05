@@ -69,10 +69,17 @@ export default function VideosScreen() {
   const prevVideoCountRef = useRef(videos.length);
 
   // Smooth progress animation for video generation
+  // Start each run at 15% (adjusted during render when generating turns on).
+  const [progressFor, setProgressFor] = useState(false);
+  if (generating !== progressFor) {
+    setProgressFor(generating);
+    if (generating) {
+      setVideoProgress(15);
+      setVideoEtaMs(3500);
+    }
+  }
   useEffect(() => {
     if (!generating) return;
-    setVideoProgress(15);
-    setVideoEtaMs(3500);
     const startTime = Date.now();
     const interval = setInterval(() => {
       const elapsed = Date.now() - startTime;

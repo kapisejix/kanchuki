@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Check, ChevronLeft, Languages, X } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, ScrollView, Text, TextInput, View } from 'react-native';
 import { AnimatedPressable } from '../../src/components/AnimatedPressable';
 import { GradientButton } from '../../src/components/GradientButton';
@@ -279,43 +279,48 @@ export default function CampaignFormScreen() {
   });
   const existing = existingData?.data;
 
-  useEffect(() => {
-    if (!existing) return;
-    setType(existing.type);
-    setName(existing.name);
-    setMessage(existing.message_template);
-    setFestivalId(existing.festival_id);
-    const a = existing.audience_json ?? {};
-    setAllAudience(!!a.all);
-    setColorsStr((a.colors ?? []).join(', '));
-    setStylesStr((a.styles ?? []).join(', '));
-    setFabricsStr((a.fabrics ?? []).join(', '));
-    setMinSpent(a.min_total_spent_paise ? String(a.min_total_spent_paise / 100) : '');
-    setMaxBudget(a.max_budget_paise ? String(a.max_budget_paise / 100) : '');
-    setInactiveDays(a.inactive_days ? String(a.inactive_days) : '60');
-    setNeverPurchased(!!a.never_purchased);
-    setSources(a.sources ?? []);
-    if (existing.ab_variants?.length === 2) {
-      setAbA({
-        label: existing.ab_variants[0].label,
-        message: existing.ab_variants[0].message_template,
-        pct: String(existing.ab_variants[0].send_pct),
-        products: existing.ab_variants[0].product_ids ?? [],
-        delay: existing.ab_variants[0].send_delay_min
-          ? String(existing.ab_variants[0].send_delay_min)
-          : '',
-      });
-      setAbB({
-        label: existing.ab_variants[1].label,
-        message: existing.ab_variants[1].message_template,
-        pct: String(existing.ab_variants[1].send_pct),
-        products: existing.ab_variants[1].product_ids ?? [],
-        delay: existing.ab_variants[1].send_delay_min
-          ? String(existing.ab_variants[1].send_delay_min)
-          : '',
-      });
+  // Prefill from the loaded record. Adjusted during render, not in an effect
+  // (React "adjusting state on prop change"); reruns when the record changes.
+  const [syncedFrom, setSyncedFrom] = useState<typeof existing>();
+  if (existing !== syncedFrom) {
+    setSyncedFrom(existing);
+    if (existing) {
+      setType(existing.type);
+      setName(existing.name);
+      setMessage(existing.message_template);
+      setFestivalId(existing.festival_id);
+      const a = existing.audience_json ?? {};
+      setAllAudience(!!a.all);
+      setColorsStr((a.colors ?? []).join(', '));
+      setStylesStr((a.styles ?? []).join(', '));
+      setFabricsStr((a.fabrics ?? []).join(', '));
+      setMinSpent(a.min_total_spent_paise ? String(a.min_total_spent_paise / 100) : '');
+      setMaxBudget(a.max_budget_paise ? String(a.max_budget_paise / 100) : '');
+      setInactiveDays(a.inactive_days ? String(a.inactive_days) : '60');
+      setNeverPurchased(!!a.never_purchased);
+      setSources(a.sources ?? []);
+      if (existing.ab_variants?.length === 2) {
+        setAbA({
+          label: existing.ab_variants[0].label,
+          message: existing.ab_variants[0].message_template,
+          pct: String(existing.ab_variants[0].send_pct),
+          products: existing.ab_variants[0].product_ids ?? [],
+          delay: existing.ab_variants[0].send_delay_min
+            ? String(existing.ab_variants[0].send_delay_min)
+            : '',
+        });
+        setAbB({
+          label: existing.ab_variants[1].label,
+          message: existing.ab_variants[1].message_template,
+          pct: String(existing.ab_variants[1].send_pct),
+          products: existing.ab_variants[1].product_ids ?? [],
+          delay: existing.ab_variants[1].send_delay_min
+            ? String(existing.ab_variants[1].send_delay_min)
+            : '',
+        });
+      }
     }
-  }, [existing]);
+  }
 
   const { data: festivalsData } = useQuery({
     queryKey: ['growth', 'festivals', 'upcoming'],

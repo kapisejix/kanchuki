@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { Clock, Edit, Eye, Link2, MessageCircle, Plus, Send, Trash2 } from 'lucide-react-native';
-import { memo, useCallback, useEffect, useState } from 'react';
+import { memo, useCallback, useState } from 'react';
 import { Alert, FlatList, Image, Modal, Share, Text, TextInput, View } from 'react-native';
 import { AnimatedPressable } from '../../src/components/AnimatedPressable';
 import { GradientButton } from '../../src/components/GradientButton';
@@ -33,6 +33,12 @@ function daysUntil(dateStr: string | null): string {
   return `${diff}d left`;
 }
 
+/** Edit-form value: whole days until expiry (min 1), or the 30-day default. */
+function expiryDaysLeft(dateStr: string | null): string {
+  if (!dateStr) return '30';
+  return String(Math.max(1, Math.ceil((new Date(dateStr).getTime() - Date.now()) / 86_400_000)));
+}
+
 // ── Edit Collection Modal ──────────────────────────────────────────
 
 function EditCollectionModal({
@@ -50,21 +56,17 @@ function EditCollectionModal({
   const [expiryDays, setExpiryDays] = useState('30');
   const [saving, setSaving] = useState(false);
 
-  // Sync form fields when modal opens with a different collection
-  useEffect(() => {
-    if (visible && collection) {
-      setTitle(collection.title);
-      // Calculate remaining days from expires_at
-      if (collection.expires_at) {
-        const remaining = Math.ceil(
-          (new Date(collection.expires_at).getTime() - Date.now()) / 86_400_000,
-        );
-        setExpiryDays(String(Math.max(1, remaining)));
-      } else {
-        setExpiryDays('30');
-      }
+  // Sync form fields when the modal opens (or opens with a different collection).
+  // Adjusted during render, not in an effect (React "adjusting state on prop change").
+  const openedFor = visible ? collection : null;
+  const [syncedFor, setSyncedFor] = useState<typeof openedFor>(null);
+  if (openedFor !== syncedFor) {
+    setSyncedFor(openedFor);
+    if (openedFor) {
+      setTitle(openedFor.title);
+      setExpiryDays(expiryDaysLeft(openedFor.expires_at));
     }
-  }, [visible, collection]);
+  }
 
   const handleSave = async () => {
     if (!collection || !title.trim()) return;

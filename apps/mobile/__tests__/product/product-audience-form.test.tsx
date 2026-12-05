@@ -20,8 +20,11 @@ vi.mock('@tanstack/react-query', () => ({
 import { useProductDetailForm } from '../../src/hooks/useProductDetailForm';
 
 let form: any;
+const capture = (v: any) => {
+  form = v;
+};
 function Harness({ product }: { product: any }) {
-  form = useProductDetailForm({ product });
+  capture(useProductDetailForm({ product }));
   return null;
 }
 const base = { id: 'p1', name: 'Frock', search_tags: [], sizes: [], stock: [], photos: [] };

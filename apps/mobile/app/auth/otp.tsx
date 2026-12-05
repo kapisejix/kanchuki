@@ -136,7 +136,14 @@ export default function OtpScreen() {
     masked?: string;
   }>();
   const [otp, setOtp] = useState('');
-  const [loading, setLoading] = useState(false);
+  // Starts true when the mount effect below will auto-verify (same conditions),
+  // so the effect never sets state synchronously.
+  const [loading, setLoading] = useState(
+    () =>
+      Boolean(phone) &&
+      bypass !== 'true' &&
+      (Boolean(token) || (isMsg91OtpConfigured() && Boolean(reqId))),
+  );
   const [resendTimer, setResendTimer] = useState(30);
   const [resending, setResending] = useState(false);
   const inputRef = useRef<TextInputInstance>(null);
@@ -256,7 +263,6 @@ export default function OtpScreen() {
     autoVerifyAttempted.current = true;
 
     if (token) {
-      setLoading(true);
       verifyWithMsg91Token(phone, token).catch((err) => {
         console.warn('Auto-verify with pre-issued token failed:', err);
         setLoading(false);
@@ -266,7 +272,6 @@ export default function OtpScreen() {
 
     if (!msg91 || !reqId) return;
 
-    setLoading(true);
     const timeout = new Promise<never>((_, reject) =>
       setTimeout(() => reject(new Error('invisible verify timed out')), 4000),
     );

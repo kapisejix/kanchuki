@@ -1389,3 +1389,17 @@ Placeholder "Nominee's 10-digit mobile number" cut off at 360px; now "Nominee's 
 | Not done | Device test; mobile needs an app build; migration 174 must be applied before/with the API deploy. |
 
 **Status 2026-12-05 (later):** #413 + #414 merged (`d9b42a5a`) and deployed; migration 174 applied on prod and recorded resolved by owner. Device check on the next Android build still pending.
+
+## 2026-12-05 — Mobile React Compiler lint: 39 hits fixed, rules back to `error`
+
+**Branch:** `fix/mobile-react-compiler-lint` (off `main` d9b42a5a). Mobile only. No migration, no API change, no RC row (lint debt from eslint-config-expo 58, not a root-caused bug).
+
+| Rule | Fix |
+|---|---|
+| set-state-in-effect (25) | Prefill-from-loaded-record and reset-on-open effects became React's "adjust state during render" (`if (x !== prev) { setPrev(x); … }`): collections + collection edit modals, category modal, customer, campaign, promotion, WhatsApp (screen + settings modal), settings profile + phone modal, staff purge modal, ReportProblem, ProductStudioModal, video progress (videos screen + `useProductAiStudio`). OTP auto-verify: `loading` starts true under the same conditions instead of being set in the effect. Pro-availability: redundant mount-time `'checking'` moved to the re-check tap. Kept as effects with a reasoned disable: try-on quota load (state set only after `await`), auth pending-nav consume, create-post one-shot deep-link prefill. |
+| refs (10) | NetworkBanner `Animated.Value` via `useState` initializer; try-on `stepRef` synced in an effect; shutter `disabled` uses a `capturing` state; caption hint reads a state mirror of `lastAiFill`; AI design give-up uses a timer state. |
+| purity (2) | AI design (above); support-session `Date.now()` is in a click handler (disable, false positive). |
+| immutability + preserve-manual-memoization (4) | `catalog-import.tsx` callbacks reordered so each is declared before use; deps now exhaustive. |
+| globals (2) | Two test harnesses capture via a helper instead of reassigning an outer `let`. |
+
+Gates: mobile eslint 0 errors (other warnings 72 → 71, same as main bar one stale directive), `tsc --noEmit` clean, biome clean on touched files, mobile vitest 73 files / 764 tests. **Not verified:** device check of the touched screens on the next Android build (modals reopening, OTP auto-verify spinner, video progress, AI design 4-min give-up).

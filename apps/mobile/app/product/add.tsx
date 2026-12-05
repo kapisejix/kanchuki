@@ -96,7 +96,8 @@ export default function AddProductScreen() {
   const saveRunningRef = useRef(false);
   // Shutter guard: takePictureAsync while the previous capture is still
   // being processed throws a camera-busy error on device — dedupe taps.
-  const capturingRef = useRef(false);
+  const capturingRef = useRef(false); // sync double-tap guard
+  const [capturing, setCapturing] = useState(false); // drives the shutter's disabled look
   const [permission, requestPermission] = useCameraPermissions();
   const [photo, setPhoto] = useState<string | null>(null);
   // The pristine, never-rotated capture — rotate always recomputes from this,
@@ -152,8 +153,8 @@ export default function AddProductScreen() {
   const [chartRows, setChartRows] = useState<InchRows>({});
   const [chartError, setChartError] = useState<string | null>(null);
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
+  // State starts as 'checking'; the re-check tap sets it back before calling this.
   const checkProAvailability = useCallback((refresh = false) => {
-    setProAvailability('checking');
     productApi
       .getProCleanupStatus({ refresh })
       .then((res) => {
@@ -265,6 +266,7 @@ export default function AddProductScreen() {
   const handleCapture = async () => {
     if (!cameraRef.current || capturingRef.current || isScanning) return;
     capturingRef.current = true;
+    setCapturing(true);
     try {
       const shot = await cameraRef.current.takePictureAsync({ quality: 0.85 });
       if (!shot?.uri) return;
@@ -275,6 +277,7 @@ export default function AddProductScreen() {
       }
     } finally {
       capturingRef.current = false;
+      setCapturing(false);
     }
   };
 
@@ -591,6 +594,7 @@ export default function AddProductScreen() {
                 // Tapping a disabled chip re-checks: the sidecar may have
                 // come back up since the screen opened.
                 if (proAvailability === 'unavailable') {
+                  setProAvailability('checking');
                   checkProAvailability(true);
                   return;
                 }
@@ -654,7 +658,7 @@ export default function AddProductScreen() {
             {/* Shutter */}
             <AnimatedPressable
               onPress={() => void (captureMode === 'scan' ? handleScanCapture() : handleCapture())}
-              disabled={isScanning || capturingRef.current}
+              disabled={isScanning || capturing}
               className="w-20 h-20 rounded-full border-4 border-white items-center justify-center"
             >
               {isScanning ? (

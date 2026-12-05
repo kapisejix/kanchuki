@@ -2,7 +2,7 @@ import { SIZE_OPTIONS, formatPrice } from '@kanchuki/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Check, Plus, Trash2, X } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, Text, TextInput, View } from 'react-native';
 import { AnimatedPressable } from '../../src/components/AnimatedPressable';
 import { KeyboardScreen } from '../../src/components/KeyboardScreen';
@@ -74,22 +74,27 @@ export default function CustomerDetailScreen() {
   const [usualSize, setUsualSize] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    if (!customer) return;
-    setName(customer.name);
-    setEmail(customer.email ?? '');
-    setAddressLine1(customer.address_line1 ?? '');
-    setCity(customer.city ?? '');
-    setState(customer.state ?? '');
-    setNotes(customer.notes ?? '');
-    setConsent(!!customer.consent_given);
-    setPrefColors(customer.pref_colors ?? []);
-    setPrefStyles(customer.pref_styles ?? []);
-    setPrefFabrics(customer.pref_fabrics ?? []);
-    setBudgetMin(customer.budget_min ? String(customer.budget_min / 100) : '');
-    setBudgetMax(customer.budget_max ? String(customer.budget_max / 100) : '');
-    setUsualSize(customer.usual_size ?? null);
-  }, [customer]);
+  // Prefill from the loaded record. Adjusted during render, not in an effect
+  // (React "adjusting state on prop change"); reruns when the record changes.
+  const [syncedFrom, setSyncedFrom] = useState<typeof customer>();
+  if (customer !== syncedFrom) {
+    setSyncedFrom(customer);
+    if (customer) {
+      setName(customer.name);
+      setEmail(customer.email ?? '');
+      setAddressLine1(customer.address_line1 ?? '');
+      setCity(customer.city ?? '');
+      setState(customer.state ?? '');
+      setNotes(customer.notes ?? '');
+      setConsent(!!customer.consent_given);
+      setPrefColors(customer.pref_colors ?? []);
+      setPrefStyles(customer.pref_styles ?? []);
+      setPrefFabrics(customer.pref_fabrics ?? []);
+      setBudgetMin(customer.budget_min ? String(customer.budget_min / 100) : '');
+      setBudgetMax(customer.budget_max ? String(customer.budget_max / 100) : '');
+      setUsualSize(customer.usual_size ?? null);
+    }
+  }
 
   const toggle = (list: string[], setList: (v: string[]) => void, value: string) => {
     setList(list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);

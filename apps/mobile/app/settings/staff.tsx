@@ -11,7 +11,7 @@ import {
   User,
   X,
 } from 'lucide-react-native';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -250,12 +250,15 @@ function PurgeModal({
   // The modal stays mounted (visible toggles) — clear the typed confirmation
   // every time it closes so the "type DELETE" gate can't be pre-satisfied on
   // the next member's permanent-delete.
-  useEffect(() => {
+  // Adjusted during render, not in an effect.
+  const [clearedFor, setClearedFor] = useState(member);
+  if (member !== clearedFor) {
+    setClearedFor(member);
     if (!member) {
       setConfirm('');
       setDeleting(false);
     }
-  }, [member]);
+  }
 
   const handlePurge = async () => {
     if (!member || !isConfirmed) return;
